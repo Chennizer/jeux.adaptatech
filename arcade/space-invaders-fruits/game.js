@@ -1,4 +1,5 @@
-import { ONLINE_WORLD } from '../space-adventure-coop/protocol.js';
+const assetRevision = new URL(import.meta.url).search;
+const { ONLINE_WORLD } = await import(`../space-adventure-coop/protocol.js${assetRevision}`);
 
 (() => {
   const online = window.spaceAdventureOnline;
