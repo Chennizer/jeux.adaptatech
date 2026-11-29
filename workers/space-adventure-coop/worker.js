@@ -1,7 +1,8 @@
 import { Server, routePartykitRequest } from 'partyserver';
 import {
-  DIFFICULTIES, FRAME_INTERVAL, GAME_PATH, INPUT_MODES, LEGACY_ROOM_CODE, MAX_FRAME_BYTES, ONLINE_PARTIES_PATH,
-  PARTIES_PATH, ROOM_CODE, ROOM_PING, ROOM_PONG, SNAPSHOT_MS, cleanPlayerName
+  DEFAULT_MATCH_SETTINGS, DIFFICULTIES, FRAME_INTERVAL, GAME_PATH, INPUT_MODES, LEGACY_ROOM_CODE, MATCH_MODES,
+  MAX_FRAME_BYTES, ONLINE_PARTIES_PATH, PARTIES_PATH, ROOM_CODE, ROOM_PING, ROOM_PONG, SNAPSHOT_MS,
+  VERSUS_DURATIONS, cleanPlayerName
 } from '../../arcade/space-adventure-coop/protocol.js';
 import { createRound, finishRound, fire, snapshot, stepRound, STEP_MS } from './match.js';
 
@@ -41,13 +42,13 @@ class RoomSeats extends Server {
 
   seatStorage() { return { slots: this.slots }; }
 
-  async join(connection, { key, create, input, difficulty, name }) {
+  async join(connection, { key, create, input, difficulty, name, mode, durationMinutes }) {
     if (typeof key !== 'string' || !PLAYER_KEY.test(key) || !INPUT_MODES.includes(input)) return;
     let initialAlarm = null;
     if (!this.slots) {
       if (create !== true) return this.reject(connection, 'missing');
       this.slots = [{ key, input, name: cleanPlayerName(name) }, null];
-      initialAlarm = this.onCreate(difficulty) ?? Date.now() + ROOM_LIFETIME_MS;
+      initialAlarm = this.onCreate(difficulty, { mode, durationMinutes }) ?? Date.now() + ROOM_LIFETIME_MS;
     }
 
     let seat = this.slots.findIndex(player => player?.key === key);
@@ -253,6 +254,8 @@ function isOnlineFrame(frame) {
 
 export class OnlineRoom extends RoomSeats {
   difficulty = 'normal';
+  settings = DEFAULT_MATCH_SETTINGS;
+  settingsRevision = 0;
   match = null;
   frame = null;
   expiry = null;
@@ -263,9 +266,11 @@ export class OnlineRoom extends RoomSeats {
 
   async onStart() {
     this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(ROOM_PING, ROOM_PONG));
-    const stored = await this.ctx.storage.get(['slots', 'difficulty', 'match', 'frame', 'expiry']);
+    const stored = await this.ctx.storage.get(['slots', 'difficulty', 'settings', 'settingsRevision', 'match', 'frame', 'expiry']);
     this.slots = stored.get('slots') ?? null;
     this.difficulty = stored.get('difficulty') ?? 'normal';
+    this.settings = stored.get('settings') ?? DEFAULT_MATCH_SETTINGS;
+    this.settingsRevision = stored.get('settingsRevision') ?? 0;
     this.match = stored.get('match') ?? null;
     this.frame = stored.get('frame') ?? null;
     this.expiry = stored.get('expiry') ?? null;
@@ -276,20 +281,32 @@ export class OnlineRoom extends RoomSeats {
     }
   }
 
-  onCreate(difficulty) {
+  onCreate(difficulty, { mode, durationMinutes }) {
     if (DIFFICULTIES.includes(difficulty)) this.difficulty = difficulty;
+    this.settings = {
+      mode: MATCH_MODES.includes(mode) ? mode : DEFAULT_MATCH_SETTINGS.mode,
+      durationMinutes: VERSUS_DURATIONS.includes(durationMinutes) ? durationMinutes : DEFAULT_MATCH_SETTINGS.durationMinutes
+    };
     return this.renewExpiry('lobby');
   }
 
+  get hostSeat() { return this.slots[0] ? 0 : 1; }
+
   seatStorage() {
-    return { slots: this.slots, difficulty: this.difficulty, expiry: this.expiry };
+    return {
+      slots: this.slots, difficulty: this.difficulty, settings: this.settings, settingsRevision: this.settingsRevision,
+      expiry: this.expiry
+    };
   }
 
   async onPlayerJoin(connection) {
     const phase = this.match?.phase ?? 'lobby';
     const bothConnected = this.connectedPlayers().every(Boolean);
     if (phase === 'playing') {
-      if (bothConnected && this.expiry?.phase === 'reconnect') await this.scheduleExpiry('playing');
+      if (bothConnected && this.expiry?.phase === 'reconnect') {
+        if (this.match.mode === 'versus') this.match.deadlineAt = Date.now() + this.match.remainingMs;
+        await this.scheduleExpiry('playing');
+      }
     } else if (bothConnected || this.expiry?.phase === 'reconnect') {
       await this.scheduleExpiry(phase);
     }
@@ -331,15 +348,43 @@ export class OnlineRoom extends RoomSeats {
       return;
     }
 
+    if (message.type === 'settings' && seat === this.hostSeat && !this.match) {
+      const { mode, durationMinutes } = message;
+      if (!MATCH_MODES.includes(mode) || !VERSUS_DURATIONS.includes(durationMinutes)) return;
+      if (mode === this.settings.mode && durationMinutes === this.settings.durationMinutes) {
+        this.publish();
+        return;
+      }
+      this.settings = { mode, durationMinutes };
+      this.settingsRevision++;
+      for (const player of players) {
+        if (player) player.setState({ seat: player.state.seat, ready: false });
+      }
+      await this.scheduleExpiry('lobby');
+      this.publish();
+      return;
+    }
+
     if (message.type === 'ready' && this.match?.phase !== 'playing') {
       if (!INPUT_MODES.includes(message.input) || typeof message.ready !== 'boolean') return;
+      const legacyReady = message.settingsRevision === undefined && this.settings.mode === 'coop';
+      if (message.settingsRevision !== this.settingsRevision && !legacyReady) {
+        this.publish();
+        return;
+      }
       this.slots[seat].input = message.input;
       connection.setState({ seat, ready: message.ready });
       if (players.every(player => player?.state.ready)) {
         this.match = {
           id: crypto.randomUUID(), difficulty: this.difficulty, phase: 'playing', score: 0,
-          inputs: this.slots.map(player => player.input)
+          inputs: this.slots.map(player => player.input), ...this.settings
         };
+        if (this.match.mode === 'versus') {
+          this.match.remainingMs = this.match.durationMinutes * 60_000;
+          this.match.deadlineAt = Date.now() + this.match.remainingMs;
+          this.match.kills = [0, 0];
+          this.match.playerNames = this.slots.map(player => player.name ?? '');
+        }
         for (const player of players) player.setState({ seat: player.state.seat, ready: false });
         this.frame = null;
         this.lastFrameAt = 0;
@@ -359,43 +404,52 @@ export class OnlineRoom extends RoomSeats {
         await this.closeRoom('idle');
         return;
       }
-      this.finish();
+      const reason = this.match?.phase === 'playing' && this.match.mode === 'versus'
+        ? (this.versusRemaining() > 0 ? 'left' : 'time') : undefined;
+      this.finish(reason);
       await this.scheduleExpiry(this.match?.phase ?? 'lobby');
       this.publish();
       return;
     }
 
     if (this.match?.phase !== 'playing' || message.roundId !== this.match.id) return;
+    const now = Date.now();
+    const versus = this.match.mode === 'versus';
+    if (versus && this.versusRemaining(now) === 0) {
+      await this.endRound('time');
+      return;
+    }
 
-    if (message.type === 'finish' && seat === 0) {
-      this.finish();
-      await this.scheduleExpiry('finished');
-      this.publish();
+    if (message.type === 'finish' && seat === 0 && !versus) {
+      await this.endRound();
       return;
     }
 
     if (!players.every(Boolean)) return;
 
     if (message.type === 'frame-request' && seat === 1) {
-      const now = Date.now();
       if (now - this.lastFrameAt < FRAME_INTERVAL || now - this.lastFrameRequestAt < FRAME_INTERVAL) return;
       this.lastFrameRequestAt = now;
       this.send(players[0], { type: 'frame-request', roundId: this.match.id });
     }
 
     if (message.type === 'frame' && seat === 0 && isOnlineFrame(message.data)) {
-      const now = Date.now();
-      if (now - this.lastFrameAt < 45) return;
+      const kills = message.data.kills;
+      if (versus && (!Array.isArray(kills) || kills.length !== players.length ||
+          !kills.every((count, i) => Number.isSafeInteger(count) && count >= this.match.kills[i]))) return;
+      const scored = versus && kills.some((count, i) => count > this.match.kills[i]);
+      // Keep a score update that arrives just after a regular frame, including at the end of a round.
+      if (!scored && now - this.lastFrameAt < 45) return;
       this.lastFrameAt = now;
       this.frame = message.data;
+      if (scored) this.match.kills = kills;
       this.send(players[1], raw);
-      await this.saveProgress(now, message.activity === true);
+      await this.saveProgress(now, message.activity === true, scored);
     }
 
     if (message.type === 'fire' && seat === 1) {
       const gaze = this.match.inputs[seat] === 'gaze';
       if (gaze && (!Number.isSafeInteger(message.targetId) || message.targetId < 1)) return;
-      const now = Date.now();
       if (now - this.lastGuestFireAt < (gaze ? 750 : 75)) return;
       this.lastGuestFireAt = now;
       this.send(players[0], { type: 'fire', roundId: this.match.id, seat, targetId: message.targetId });
@@ -403,7 +457,11 @@ export class OnlineRoom extends RoomSeats {
     }
   }
 
-  async saveProgress(now, activity) {
+  async saveProgress(now, activity, scored = false) {
+    if (this.match.mode === 'versus') {
+      if (scored || now - this.lastSavedAt >= CHECKPOINT_INTERVAL) await this.checkpoint();
+      return;
+    }
     // Coalesce renewals so the deadline survives hibernation without a write for every input.
     const activityAt = Math.ceil(now / CHECKPOINT_INTERVAL) * CHECKPOINT_INTERVAL;
     const extended = activity && this.expiry.at < activityAt + IDLE_TIMEOUT_MS.playing;
@@ -420,7 +478,25 @@ export class OnlineRoom extends RoomSeats {
     this.match.phase = 'finished';
     this.match.score = this.frame?.score ?? 0;
     if (reason) this.match.reason = reason;
+    if (this.match.mode === 'versus') {
+      this.match.remainingMs = this.versusRemaining();
+      this.match.deadlineAt = null;
+      const [first, second] = this.match.kills;
+      const leader = first > second ? 0 : 1;
+      this.match.winner = reason === 'time' && first !== second ? leader : null;
+    }
     this.frame = null;
+  }
+
+  async endRound(reason, except) {
+    this.finish(reason);
+    await this.scheduleExpiry('finished');
+    this.publish(except);
+  }
+
+  versusRemaining(now = Date.now()) {
+    const { deadlineAt, remainingMs } = this.match;
+    return deadlineAt === null ? remainingMs : Math.max(0, deadlineAt - now);
   }
 
   async onClose(connection) {
@@ -429,6 +505,15 @@ export class OnlineRoom extends RoomSeats {
     if (this.expiry?.phase !== 'reconnect') {
       if (this.match?.phase === 'playing' || (!remaining.some(Boolean) &&
           this.expiry?.at > Date.now() + IDLE_TIMEOUT_MS.reconnect)) {
+        if (this.match?.phase === 'playing' && this.match.mode === 'versus') {
+          const ms = this.versusRemaining();
+          if (ms === 0) {
+            await this.endRound('time', connection.id);
+            return;
+          }
+          this.match.remainingMs = ms;
+          this.match.deadlineAt = null;
+        }
         await this.scheduleExpiry('reconnect');
       }
     }
@@ -442,16 +527,16 @@ export class OnlineRoom extends RoomSeats {
       return;
     }
     if (this.expiry.phase === 'playing') {
-      this.finish('idle');
-      await this.scheduleExpiry('finished');
-      this.publish();
+      await this.endRound(this.match?.mode === 'versus' ? 'time' : 'idle');
       return;
     }
     await this.closeRoom(this.expiry.phase === 'reconnect' ? 'reconnect-expired' : 'idle');
   }
 
   renewExpiry(phase, now = Date.now()) {
-    this.expiry = { phase, at: now + IDLE_TIMEOUT_MS[phase] };
+    const at = phase === 'playing' && this.match?.mode === 'versus'
+      ? this.match.deadlineAt : now + IDLE_TIMEOUT_MS[phase];
+    this.expiry = { phase, at };
     return this.expiry.at;
   }
 
@@ -466,6 +551,8 @@ export class OnlineRoom extends RoomSeats {
     this.frame = null;
     this.expiry = null;
     this.difficulty = 'normal';
+    this.settings = DEFAULT_MATCH_SETTINGS;
+    this.settingsRevision = 0;
     for (const connection of this.getConnections()) {
       if (connection.state) this.reject(connection, reason);
     }
@@ -478,12 +565,20 @@ export class OnlineRoom extends RoomSeats {
     return this.ctx.storage.put({ ...this.seatStorage(), match: this.match, frame: this.frame });
   }
 
+  roundState() {
+    if (this.match?.mode !== 'versus') return this.match;
+    const { deadlineAt, ...round } = this.match;
+    if (deadlineAt !== null) round.remainingMs = this.versusRemaining();
+    return round;
+  }
+
   publish(except) {
     if (!this.slots) return;
     const players = this.connectedPlayers(except);
     const phase = this.match?.phase === 'playing' && !players.every(Boolean) ? 'paused' : this.match?.phase ?? 'lobby';
     const message = JSON.stringify({
-      type: 'state', phase, difficulty: this.difficulty, round: this.match, hasFrame: Boolean(this.frame),
+      type: 'state', phase, difficulty: this.difficulty, settings: this.settings, settingsRevision: this.settingsRevision,
+      hostSeat: this.hostSeat, round: this.roundState(), hasFrame: Boolean(this.frame),
       players: this.slots.map((player, i) => ({
         connected: Boolean(players[i]), ready: players[i]?.state.ready ?? false, input: player?.input ?? null,
         name: player?.name ?? ''
