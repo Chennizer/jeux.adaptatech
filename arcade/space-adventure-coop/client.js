@@ -1,9 +1,14 @@
-import { copy } from './copy.js';
-import {
+// Load the dependencies from the same revision as the HTML entry point.
+const assetRevision = new URL(import.meta.url).search;
+const [{ copy }, protocol] = await Promise.all([
+  import(`./copy.js${assetRevision}`),
+  import(`./protocol.js${assetRevision}`)
+]);
+const {
   DEFAULT_MATCH_SETTINGS, DIFFICULTIES, FRAME_INTERVAL, GAME_PATH, INPUT_MODES, MATCH_MODES,
   ONLINE_PARTIES_PATH, ONLINE_WORLD, ROOM_ALPHABET, ROOM_CODE, ROOM_CODE_LENGTH, ROOM_PING,
   VERSUS_DURATIONS, cleanPlayerName
-} from './protocol.js';
+} = protocol;
 
 const get = id => document.getElementById(id);
 const defaultWorker = 'space-adventure-coop.gui98789.workers.dev';
@@ -513,7 +518,7 @@ setInterval(() => {
 }, 1000);
 setInterval(renderVersusHud, 125);
 
-await import('../space-invaders-fruits/game.js');
+await import(`../space-invaders-fruits/game.js${assetRevision}`);
 render();
 const initialCode = new URLSearchParams(location.search).get('room')?.toUpperCase() ?? '';
 if (ROOM_CODE.test(initialCode)) {
