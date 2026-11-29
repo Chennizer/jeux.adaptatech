@@ -121,10 +121,6 @@ const { ONLINE_WORLD } = await import(`../space-adventure-coop/protocol.js${asse
   const heavyEnemySprite = new Image();
   heavyEnemySprite.src = '../../images/spaceadventure/enemy1.png';
 
-  const musicPlaylist = [
-    '../../songs/space/spacearcade1.mp3',
-    '../../songs/space/spacearcade2.mp3'
-  ];
   const menuBaseMusicPath = '../../songs/space/spacequest1.mp3';
   const BG_MUSIC_VOLUME = 0.5;
   const MENU_MUSIC_VOLUME = 0.28;
@@ -140,7 +136,7 @@ const { ONLINE_WORLD } = await import(`../space-adventure-coop/protocol.js${asse
   let inputMode = 'switch';
   let difficulty = 'normal';
   let running = false;
-  let assetsReady = false;
+  let gameReady = false;
   let menuMusicStarted = false;
   let rafId = null;
   let score = 0;
@@ -382,96 +378,6 @@ const { ONLINE_WORLD } = await import(`../space-adventure-coop/protocol.js${asse
     });
   }
 
-  function preloadImage(path) {
-    return new Promise((resolve) => {
-      const img = new Image();
-      const done = () => resolve();
-      img.onload = done;
-      img.onerror = done;
-      img.src = path;
-      if (img.complete) resolve();
-    });
-  }
-
-  function preloadAudio(path) {
-    return new Promise((resolve) => {
-      const audio = new Audio();
-      let settled = false;
-
-      const finish = () => {
-        if (settled) return;
-        settled = true;
-        audio.removeEventListener('canplaythrough', finish);
-        audio.removeEventListener('loadeddata', finish);
-        audio.removeEventListener('error', finish);
-        resolve();
-      };
-
-      audio.preload = 'auto';
-      audio.addEventListener('canplaythrough', finish, { once: true });
-      audio.addEventListener('loadeddata', finish, { once: true });
-      audio.addEventListener('error', finish, { once: true });
-      audio.src = path;
-      audio.load();
-
-      setTimeout(finish, 5000);
-    });
-  }
-
-  async function preloadAssets() {
-    const imagePaths = [
-      ...enemyImagePaths,
-      playerSprites.blue,
-      playerSprites.red
-    ];
-
-    const audioPaths = [
-      '../../sounds/spaceadventure/missile.mp3',
-      '../../sounds/spaceadventure/hit.mp3',
-      '../../sounds/spaceadventure/shipdestroyed.mp3',
-      '../../sounds/spaceadventure/shield.mp3',
-      '../../sounds/spaceadventure/replay.mp3',
-      '../../sounds/spaceadventure/gamestart.mp3',
-      ...musicPlaylist
-    ];
-
-    const total = imagePaths.length + audioPaths.length;
-    let loaded = 0;
-
-    const updateStatus = () => {
-      const percent = Math.round((loaded / total) * 100);
-      const lang = getCurrentLanguage();
-      assetLoadStatus.textContent =
-        lang === 'fr' ? `Chargement des ressources... ${percent}%` :
-        lang === 'ja' ? `アセット読み込み中... ${percent}%` :
-        `Loading assets... ${percent}%`;
-    };
-
-    updateStatus();
-
-    const tasks = [
-      ...imagePaths.map((path) => preloadImage(path).then(() => {
-        loaded += 1;
-        updateStatus();
-      })),
-      ...audioPaths.map((path) => preloadAudio(path).then(() => {
-        loaded += 1;
-        updateStatus();
-      }))
-    ];
-
-    await Promise.all(tasks);
-    assetsReady = true;
-    refreshStartButtonState();
-    tryStartMenuMusic();
-
-    const lang = getCurrentLanguage();
-    assetLoadStatus.textContent =
-      lang === 'fr' ? 'Ressources prêtes' :
-      lang === 'ja' ? 'アセットの準備完了' :
-      'Assets ready';
-  }
-
   function getSelectedShipSong() {
     return shipProfiles[selectedShip]?.themeSong || menuBaseMusicPath;
   }
@@ -489,7 +395,7 @@ const { ONLINE_WORLD } = await import(`../space-adventure-coop/protocol.js${asse
 
     menuMusic.volume = MENU_MUSIC_VOLUME;
 
-    if (playNow && assetsReady && !running) {
+    if (playNow && gameReady && !running) {
       menuMusic.currentTime = 0;
       const playPromise = menuMusic.play();
       if (playPromise && typeof playPromise.then === 'function') {
@@ -503,7 +409,7 @@ const { ONLINE_WORLD } = await import(`../space-adventure-coop/protocol.js${asse
   }
 
   function tryStartMenuMusic() {
-    if (!assetsReady || running || menuMusicStarted) return;
+    if (!gameReady || running || menuMusicStarted) return;
     syncMenuMusicToSelection(false);
     menuMusic.currentTime = 0;
     const playPromise = menuMusic.play();
@@ -528,7 +434,7 @@ const { ONLINE_WORLD } = await import(`../space-adventure-coop/protocol.js${asse
       online.render();
       return;
     }
-    if (assetsReady) {
+    if (gameReady) {
       startButton.disabled = false;
       startButton.dataset.fr = 'Commencer';
       startButton.dataset.en = 'Start';
@@ -590,7 +496,7 @@ const { ONLINE_WORLD } = await import(`../space-adventure-coop/protocol.js${asse
     redPlayerSprite.src = playerSprites.red;
     updateShipCardSelection();
 
-    syncMenuMusicToSelection(menuMusicStarted || assetsReady);
+    syncMenuMusicToSelection(menuMusicStarted || gameReady);
     updateShipPanelLanguage();
   }
 
@@ -640,12 +546,6 @@ const { ONLINE_WORLD } = await import(`../space-adventure-coop/protocol.js${asse
     });
 
     refreshStartButtonState();
-    if (assetLoadStatus && assetsReady) {
-      assetLoadStatus.textContent =
-        lang === 'fr' ? 'Ressources prêtes' :
-        lang === 'ja' ? 'アセットの準備完了' :
-        'Assets ready';
-    }
   }
   function findNearestEnemy(x, y) {
     let best = null;
@@ -1406,7 +1306,7 @@ const { ONLINE_WORLD } = await import(`../space-adventure-coop/protocol.js${asse
     if (e.eyegazeTile) return;
 
     const damageLevel = e.smokeLevel || ((e.maxHp || 1) - e.hp);
-    if (damageLevel <= 0 || !e.image || !e.image.complete) return;
+    if (damageLevel <= 0 || !e.image?.complete || !e.image.naturalWidth) return;
 
     ensureEnemyFractures(e, damageLevel);
     if (!e.fractureLines || !e.fractureLines.length) return;
@@ -1475,7 +1375,7 @@ const { ONLINE_WORLD } = await import(`../space-adventure-coop/protocol.js${asse
         ctx.fillRect(x, y, e.size, e.size);
         ctx.strokeRect(x, y, e.size, e.size);
 
-        if (e.image && e.image.complete) {
+        if (e.image?.complete && e.image.naturalWidth) {
           ctx.drawImage(e.image, x + 6, y + 6, e.size - 12, e.size - 12);
         }
 
@@ -1500,7 +1400,7 @@ const { ONLINE_WORLD } = await import(`../space-adventure-coop/protocol.js${asse
         continue;
       }
 
-      if (e.image && e.image.complete) {
+      if (e.image?.complete && e.image.naturalWidth) {
         ctx.drawImage(e.image, e.x - e.size * 0.5, e.y - e.size * 0.5, e.size, e.size);
       } else {
         ctx.fillStyle = '#ff3b6b';
@@ -2691,7 +2591,7 @@ const { ONLINE_WORLD } = await import(`../space-adventure-coop/protocol.js${asse
   }
 
   function startGame() {
-    if (!assetsReady) return;
+    if (!gameReady) return;
 
     stopMenuMusic();
 
@@ -2759,7 +2659,8 @@ const { ONLINE_WORLD } = await import(`../space-adventure-coop/protocol.js${asse
     if (musicStartTimeoutId) clearTimeout(musicStartTimeoutId);
     musicStartTimeoutId = setTimeout(() => {
       if (!running || gameOverPending || pausedAt !== null) return;
-      try { music.currentTime = 0; music.play(); } catch (_) {}
+      music.currentTime = 0;
+      music.play().catch(() => {});
     }, 3000);
 
     if (!online && !document.fullscreenElement) {
@@ -2906,7 +2807,6 @@ const { ONLINE_WORLD } = await import(`../space-adventure-coop/protocol.js${asse
     difficulty = ['normal', 'hard', 'competitive'].includes(mode) ? mode : 'normal';
     const versus = isVersus();
     const lang = getCurrentLanguage();
-    document.documentElement.classList.toggle('versus-ship-profiles', versus);
     if (versus) {
       shipSelectTitle.textContent = lang === 'fr' ? 'VAISSEAUX DES PILOTES' : lang === 'ja' ? 'パイロットの機体' : 'PILOT SHIPS';
     } else {
@@ -2945,7 +2845,7 @@ const { ONLINE_WORLD } = await import(`../space-adventure-coop/protocol.js${asse
   }
 
   document.addEventListener('keydown', (event) => {
-    if (!menuMusicStarted && assetsReady && !running) tryStartMenuMusic();
+    if (!menuMusicStarted && gameReady && !running) tryStartMenuMusic();
 
     if (online) {
       if (!event.target.closest('input, button, a, select') && !event.repeat &&
@@ -2983,7 +2883,7 @@ const { ONLINE_WORLD } = await import(`../space-adventure-coop/protocol.js${asse
   });
 
   document.addEventListener('pointerdown', () => {
-    if (assetsReady && !running) tryStartMenuMusic();
+    if (gameReady && !running) tryStartMenuMusic();
   }, { passive: true });
 
   const gazePointer = document.getElementById('gazePointer');
@@ -3102,7 +3002,7 @@ const { ONLINE_WORLD } = await import(`../space-adventure-coop/protocol.js${asse
   syncMenuMusicToSelection(false);
   startMenuStars();
   if (online) online.attach({
-    get loaded() { return assetsReady; },
+    get loaded() { return gameReady; },
     get kills() { return kills; },
     assignShip: applyShipChoice,
     setDifficulty: applyDifficulty,
@@ -3114,5 +3014,9 @@ const { ONLINE_WORLD } = await import(`../space-adventure-coop/protocol.js${asse
     result: showOnlineResult,
     lobby: returnToOnlineLobby
   });
-  preloadAssets();
+  // Sprites and audio can load while players use the menu or play.
+  gameReady = true;
+  assetLoadStatus.hidden = true;
+  refreshStartButtonState();
+  tryStartMenuMusic();
 })();

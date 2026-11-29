@@ -57,6 +57,8 @@ let pingSentAt = 0;
 let readyPending = false;
 
 nameInput.value = cleanPlayerName(localStorage.getItem('spaceAdventureCoopName'));
+const lobbyOptions = get('lobby-options');
+if (lobbyOptions) lobbyOptions.open = false;
 
 function text(key, ...args) {
   const value = (copy[document.documentElement.lang] ?? copy.fr)[key] ?? '';
@@ -139,7 +141,8 @@ function connect(code, create = false, codeRetries = 0) {
   const key = storedKey ??
     Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
   if (!create) sessionStorage.setItem(storageKey, key);
-  session = { code, key, storageKey, create, codeRetries };
+  const requestedSettings = create ? draftSettings : null;
+  session = { code, key, storageKey, create, codeRetries, requestedSettings };
   status = 'connecting';
   attempts = 0;
   openSocket();
@@ -156,7 +159,7 @@ function openSocket() {
   const timeout = setTimeout(() => { if (!current.connected) next.close(); }, 5000);
   next.addEventListener('open', () => send({
     type: 'hello', key: current.key, create: current.create, input, difficulty, name: nameInput.value,
-    ...draftSettings
+    ...current.requestedSettings
   }));
   next.addEventListener('message', ({ data }) => {
     if (socket !== next) return;
@@ -189,8 +192,14 @@ function openSocket() {
       if (changedSeat) game.assignShip(seat === 0 ? 'blue' : 'red');
       render();
     } else if (message.type === 'state') {
+      const requested = current.requestedSettings;
+      if (requested?.mode === 'versus' &&
+          (message.settings?.mode !== requested.mode || message.settings.durationMinutes !== requested.durationMinutes)) {
+        leave('versusUnavailable');
+        return;
+      }
+      current.requestedSettings = null;
       if (message.phase === 'playing' && state?.phase !== 'playing') lastReceivedAt = performance.now();
-      if (!state && !message.settings && seat === 0 && draftSettings.mode === 'versus') status = 'versusUnavailable';
       state = message;
       roundClock = message.round?.mode === 'versus' ? {
         remainingMs: message.round.remainingMs,
@@ -259,12 +268,12 @@ function reset(reason = '', forget = false) {
   render();
 }
 
-function leave() {
+function leave(reason = '') {
   send({ type: 'leave' });
   history.replaceState(null, '', invite());
   get('room-input').value = '';
-  reset('', true);
-  get('create-room').focus();
+  reset(reason, true);
+  get(reason ? 'match-mode' : 'create-room').focus();
 }
 
 function chooseDifficulty(mode) {
@@ -289,6 +298,7 @@ function chooseMatchSettings() {
   const current = currentSettings();
   if (settings.mode === current.mode && settings.durationMinutes === current.durationMinutes) return;
   draftSettings = settings;
+  if (settings.mode === 'coop' && status === 'versusUnavailable') status = '';
   if (session && send({ type: 'settings', ...settings })) pendingSettings = settings;
   render();
 }
@@ -363,7 +373,7 @@ function renderFullscreenButton() {
 }
 
 function render() {
-  const joined = seat !== null;
+  const joined = seat !== null && Boolean(state);
   const me = state?.players[seat];
   const phase = state?.phase ?? 'lobby';
   const inGame = phase === 'playing' || phase === 'paused';
@@ -374,7 +384,7 @@ function render() {
     state?.players.every(player => player.connected));
   get('room-entry').hidden = joined;
   get('room-info').hidden = !joined;
-  get('button-container').hidden = !joined;
+  get('leave-room').hidden = !joined;
   get('create-room').disabled = Boolean(session);
   get('join-room-button').disabled = Boolean(session);
   nameInput.disabled = Boolean(session && (!session.connected || me?.ready || phase !== 'lobby'));
@@ -408,6 +418,7 @@ function render() {
   }
 
   const readyButton = get('control-panel-start-button');
+  readyButton.hidden = !joined;
   readyButton.disabled = !canReady || inGame;
   readyButton.textContent = text(!game?.loaded ? 'loading' : me?.ready ? 'cancel' : 'ready');
   get('continue-button').disabled = !canReady || Boolean(me?.ready);
@@ -488,8 +499,8 @@ get('join-room').addEventListener('submit', event => {
 });
 get('copy-room-code').addEventListener('click', () => copyRoom('code'));
 get('copy-room-link').addEventListener('click', () => copyRoom('link'));
-get('leave-room').addEventListener('click', leave);
-get('exit-room').addEventListener('click', leave);
+get('leave-room').addEventListener('click', () => leave());
+get('exit-room').addEventListener('click', () => leave());
 get('leave-multiplayer').addEventListener('click', event => {
   if (session && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) leave();
 });
