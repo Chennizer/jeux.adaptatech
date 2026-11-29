@@ -1,7 +1,7 @@
 export const copy = {
   fr: {
-    loading: 'Chargement…', ready: 'Prêt', cancel: 'Annuler', waiting: 'Partage le code ou le lien avec le deuxième joueur.',
-    absent: 'En attente', connected: 'Connecté', you: 'toi', switch: 'Switch', gaze: 'Eyegaze',
+    loading: 'Chargement…', ready: 'Prêt', cancel: 'Annuler', waiting: 'En attente de l’autre joueur…',
+    waitingReady: 'En attente que l’autre joueur soit prêt…',
     blue: 'Guardian Switch', red: 'Crimson Gaze', code: 'Code de la salle', link: 'Lien d’invitation',
     copied: 'Copié.', manual: 'Copie la valeur sélectionnée.', invalid: 'Saisis le code à quatre caractères.',
     missing: 'Cette salle a expiré ou n’existe pas.', full: 'Cette salle est complète.',
@@ -20,8 +20,8 @@ export const copy = {
     retry: 'Rejouer', retryWaiting: 'En attente du deuxième joueur pour rejouer.'
   },
   en: {
-    loading: 'Loading…', ready: 'Ready', cancel: 'Cancel', waiting: 'Share the code or invite link with your partner.',
-    absent: 'Waiting to join', connected: 'Connected', you: 'you', switch: 'Switch', gaze: 'Eye gaze',
+    loading: 'Loading…', ready: 'Ready', cancel: 'Cancel', waiting: 'Waiting for the other player to join…',
+    waitingReady: 'Waiting for the other player to ready up…',
     blue: 'Guardian Switch', red: 'Crimson Gaze', code: 'Room code', link: 'Invite link',
     copied: 'Copied.', manual: 'Copy the selected value.', invalid: 'Enter the four-character room code.',
     missing: 'This room has expired or does not exist.', full: 'This room is full.',
@@ -40,8 +40,8 @@ export const copy = {
     retry: 'Play again', retryWaiting: 'Waiting for your partner to play again.'
   },
   ja: {
-    loading: '読み込み中…', ready: '準備完了', cancel: '取り消す', waiting: 'コードか招待リンクを相手に共有してください。',
-    absent: '参加待ち', connected: '接続済み', you: 'あなた', switch: 'スイッチ', gaze: '視線',
+    loading: '読み込み中…', ready: '準備完了', cancel: '取り消す', waiting: '相手の参加を待っています…',
+    waitingReady: '相手の準備を待っています…',
     blue: 'ガーディアン・スイッチ', red: 'クリムゾン・ゲイズ', code: 'ルームコード', link: '招待リンク',
     copied: 'コピーしました。', manual: '選択した内容をコピーしてください。', invalid: '4文字のルームコードを入力してください。',
     missing: 'このルームは期限切れか、存在しません。', full: 'このルームは満員です。',

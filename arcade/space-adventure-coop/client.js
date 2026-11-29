@@ -10,7 +10,6 @@ const defaultWorker = 'space-adventure-coop.gui98789.workers.dev';
 const siteDomains = ['www.adaptatech.org', 'adaptatech.org'];
 const accessButtons = [...document.querySelectorAll('[data-access]')];
 const difficultyButtons = [...document.querySelectorAll('#stop-action-mode-segmented-control [data-mode]')];
-const playerRows = [...get('room-players').children];
 const pilotNames = [...document.querySelectorAll('.ship-card .pilot-name')];
 const gamePilotNames = [...get('game-pilot-names').children];
 const nameInput = get('player-name');
@@ -375,7 +374,12 @@ function render() {
   get('join-room-button').disabled = Boolean(session);
   nameInput.disabled = Boolean(session && (!session.connected || me?.ready || phase !== 'lobby'));
   get('room-code').textContent = session?.code ?? '';
-  get('room-status').textContent = text(status || (joined && state?.players.some(player => !player.connected) ? 'waiting' : ''));
+  let lobbyStatus = status;
+  if (!lobbyStatus && phase === 'lobby' && state) {
+    if (state.players.some(player => !player.connected)) lobbyStatus = 'waiting';
+    else if (me?.ready) lobbyStatus = 'waitingReady';
+  }
+  setText(get('room-status'), text(lobbyStatus));
   get('exit-room').hidden = !inGame && !finished;
   renderFullscreenButton();
   get('online-pause').hidden = !paused;
@@ -412,15 +416,8 @@ function render() {
     const nickname = online.playerName(i);
     for (const nameTag of [badge, gamePilotNames[i]]) {
       nameTag.hidden = !nickname;
-      if (nameTag.textContent !== nickname) nameTag.textContent = nickname;
+      setText(nameTag, nickname);
     }
-    const player = state?.players[i];
-    if (!player) return;
-    const ship = text(i === 0 ? 'blue' : 'red');
-    const name = nickname ? `${nickname} · ${ship}` : ship;
-    const detail = player.connected ? `${text(player.input)} · ${text(player.ready ? 'ready' : 'connected')}` : text('absent');
-    const label = `${name}${i === seat ? ` (${text('you')})` : ''} · ${detail}`;
-    if (playerRows[i].textContent !== label) playerRows[i].textContent = label;
   });
 
   if (!game?.loaded || !state?.round) return;
