@@ -11,6 +11,12 @@ export const copy = {
     idle: 'La salle a été fermée après une période d’inactivité.',
     'reconnect-expired': 'La salle a fermé. Le délai de reconnexion est dépassé.',
     idleRound: 'La partie s’est terminée après deux minutes sans action.',
+    versusUnavailable: 'Le mode Versus est indisponible dans cette salle.', blueShort: 'Bleu', redShort: 'Rouge',
+    timeLeft: time => `Temps restant ${time}`,
+    kills: (name, count) => `${name} · ${count} ${count === 1 ? 'ennemi abattu' : 'ennemis abattus'}`,
+    winner: name => `${name} remporte la partie !`,
+    tie: 'Égalité !',
+    leftRound: 'La partie s’est terminée après le départ d’un joueur.',
     retry: 'Rejouer', retryWaiting: 'En attente du deuxième joueur pour rejouer.'
   },
   en: {
@@ -25,6 +31,12 @@ export const copy = {
     idle: 'The room closed after a period of inactivity.',
     'reconnect-expired': 'The room closed when the reconnect window ended.',
     idleRound: 'The round ended after two minutes without input.',
+    versusUnavailable: 'Versus is unavailable in this room.', blueShort: 'Blue', redShort: 'Red',
+    timeLeft: time => `Time left ${time}`,
+    kills: (name, count) => `${name} · ${count} ${count === 1 ? 'kill' : 'kills'}`,
+    winner: name => `${name} wins!`,
+    tie: 'Tie!',
+    leftRound: 'The round ended when a player left.',
     retry: 'Play again', retryWaiting: 'Waiting for your partner to play again.'
   },
   ja: {
@@ -39,6 +51,12 @@ export const copy = {
     idle: '操作がしばらくなかったため、ルームを閉じました。',
     'reconnect-expired': '再接続の制限時間を過ぎたため、ルームを閉じました。',
     idleRound: '2分間操作がなかったため、ラウンドを終了しました。',
+    versusUnavailable: 'このルームでは対戦モードを利用できません。', blueShort: '青', redShort: '赤',
+    timeLeft: time => `残り時間 ${time}`,
+    kills: (name, count) => `${name} · ${count}機撃破`,
+    winner: name => `${name}の勝利！`,
+    tie: '引き分け！',
+    leftRound: 'プレイヤーが退出したため、ラウンドは終了しました。',
     retry: 'もう一度', retryWaiting: '相手の準備を待っています。'
   }
 };

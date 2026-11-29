@@ -1,7 +1,8 @@
 import { copy } from './copy.js';
 import {
-  DIFFICULTIES, FRAME_INTERVAL, GAME_PATH, INPUT_MODES, ONLINE_PARTIES_PATH,
-  ONLINE_WORLD, ROOM_ALPHABET, ROOM_CODE, ROOM_CODE_LENGTH, ROOM_PING, cleanPlayerName
+  DEFAULT_MATCH_SETTINGS, DIFFICULTIES, FRAME_INTERVAL, GAME_PATH, INPUT_MODES, MATCH_MODES,
+  ONLINE_PARTIES_PATH, ONLINE_WORLD, ROOM_ALPHABET, ROOM_CODE, ROOM_CODE_LENGTH, ROOM_PING,
+  VERSUS_DURATIONS, cleanPlayerName
 } from './protocol.js';
 
 const get = id => document.getElementById(id);
@@ -13,7 +14,13 @@ const playerRows = [...get('room-players').children];
 const pilotNames = [...document.querySelectorAll('.ship-card .pilot-name')];
 const gamePilotNames = [...get('game-pilot-names').children];
 const nameInput = get('player-name');
+const matchMode = get('match-mode');
+const matchDuration = get('match-duration');
 const fullscreenButton = get('fullscreen-room');
+const versusHud = get('versus-hud');
+const versusClock = get('versus-clock');
+const versusKills = [get('versus-kills-blue'), get('versus-kills-red')];
+const noKills = [0, 0];
 const PING_AFTER_MS = 8000;
 const PING_TIMEOUT_MS = 8000;
 const MAX_CODE_ATTEMPTS = 3;
@@ -23,6 +30,9 @@ let input = INPUT_MODES.includes(requestedInput) ? requestedInput :
   (localStorage.getItem('spaceAdventureCoopInput') === 'gaze' ? 'gaze' : 'switch');
 localStorage.setItem('spaceAdventureCoopInput', input);
 let difficulty = 'normal';
+let draftSettings = DEFAULT_MATCH_SETTINGS;
+let pendingSettings = null;
+let roundClock = null;
 let game;
 let session;
 let socket;
@@ -35,6 +45,7 @@ let activeRound;
 let incomingFrame;
 let hostActed = false;
 let lastPublishedAt = 0;
+let lastPublishedKills = 0;
 let lastReceivedAt = 0;
 let lastRequestedAt = 0;
 let lastMessageAt = 0;
@@ -43,8 +54,9 @@ let readyPending = false;
 
 nameInput.value = cleanPlayerName(localStorage.getItem('spaceAdventureCoopName'));
 
-function text(key) {
-  return (copy[document.documentElement.lang] ?? copy.fr)[key] ?? '';
+function text(key, ...args) {
+  const value = (copy[document.documentElement.lang] ?? copy.fr)[key] ?? '';
+  return typeof value === 'function' ? value(...args) : value;
 }
 
 const online = {
@@ -52,6 +64,12 @@ const online = {
   frameInterval: FRAME_INTERVAL,
   get input() { return input; },
   get isHost() { return seat === 0; },
+  get mode() { return state?.round?.mode ?? currentSettings().mode; },
+  get remainingMs() {
+    if (!roundClock) return 0;
+    const elapsed = roundClock.running ? performance.now() - roundClock.receivedAt : 0;
+    return Math.max(0, roundClock.remainingMs - elapsed);
+  },
   get inputs() { return state?.round?.inputs ?? [input, input]; },
   get gazeField() { return this.inputs.every(mode => mode === 'gaze'); },
   playerName(index) { return state?.players[index]?.name ?? ''; },
@@ -71,7 +89,7 @@ const online = {
     send({ type: 'frame-request', roundId: activeRound });
   },
   fire(targetId) {
-    if (state?.phase !== 'playing' || !session?.connected) return;
+    if (state?.phase !== 'playing' || !session?.connected || (this.mode === 'versus' && !this.remainingMs)) return;
     if (this.isHost) {
       game.fire(seat, targetId);
       hostActed = true;
@@ -82,9 +100,11 @@ const online = {
   publish(makeFrame) {
     if (!this.isHost || state?.phase !== 'playing' || !session?.connected || socket?.bufferedAmount > 96_000) return;
     const now = performance.now();
-    if (now - lastPublishedAt < FRAME_INTERVAL) return;
-    lastPublishedAt = now;
+    const kills = this.mode === 'versus' ? game.kills[0] + game.kills[1] : 0;
+    if (now - lastPublishedAt < FRAME_INTERVAL && kills === lastPublishedKills) return;
     if (send({ type: 'frame', roundId: activeRound, activity: hostActed, data: makeFrame() })) {
+      lastPublishedAt = now;
+      lastPublishedKills = kills;
       hostActed = false;
     }
   },
@@ -131,7 +151,8 @@ function openSocket() {
   socket = next;
   const timeout = setTimeout(() => { if (!current.connected) next.close(); }, 5000);
   next.addEventListener('open', () => send({
-    type: 'hello', key: current.key, create: current.create, input, difficulty, name: nameInput.value
+    type: 'hello', key: current.key, create: current.create, input, difficulty, name: nameInput.value,
+    ...draftSettings
   }));
   next.addEventListener('message', ({ data }) => {
     if (socket !== next) return;
@@ -165,15 +186,24 @@ function openSocket() {
       render();
     } else if (message.type === 'state') {
       if (message.phase === 'playing' && state?.phase !== 'playing') lastReceivedAt = performance.now();
+      if (!state && !message.settings && seat === 0 && draftSettings.mode === 'versus') status = 'versusUnavailable';
       state = message;
+      roundClock = message.round?.mode === 'versus' ? {
+        remainingMs: message.round.remainingMs,
+        receivedAt: performance.now(),
+        running: message.phase === 'playing'
+      } : null;
+      pendingSettings = null;
       readyPending = false;
       if (status === 'reconnecting') status = '';
       render();
     } else if (message.type === 'frame' && state?.round?.id === message.roundId) {
       lastReceivedAt = performance.now();
       incomingFrame = message.data;
-      if (activeRound === message.roundId && !online.isHost) game.receive(incomingFrame);
-      else render();
+      if (activeRound === message.roundId && !online.isHost) {
+        game.receive(incomingFrame);
+        renderVersusHud();
+      } else render();
     } else if (message.type === 'fire' && online.isHost && message.roundId === activeRound) {
       game.fire(message.seat, message.targetId);
     } else if (message.type === 'frame-request' && online.isHost && message.roundId === activeRound) {
@@ -185,6 +215,8 @@ function openSocket() {
     if (socket !== next) return;
     current.connected = false;
     socket = null;
+    if (roundClock) roundClock = { remainingMs: online.remainingMs, running: false };
+    pendingSettings = null;
     game?.pause(true);
     if (event.code === 4002) return reset('replaced');
     if (attempts >= 5) return reset('unavailable');
@@ -209,6 +241,8 @@ function reset(reason = '', forget = false) {
   session = null;
   seat = null;
   state = null;
+  roundClock = null;
+  pendingSettings = null;
   activeRound = null;
   incomingFrame = null;
   hostActed = false;
@@ -235,13 +269,80 @@ function chooseDifficulty(mode) {
   if (session?.connected && state?.phase === 'lobby') send({ type: 'difficulty', difficulty });
 }
 
+function currentSettings() {
+  return pendingSettings ?? state?.settings ?? (state ? DEFAULT_MATCH_SETTINGS : draftSettings);
+}
+
+function canEditMatchSettings() {
+  return !session || (session.connected && state?.settings && state.phase === 'lobby' &&
+    seat === state.hostSeat && !pendingSettings && !readyPending);
+}
+
+function chooseMatchSettings() {
+  if (!canEditMatchSettings()) return;
+  const settings = { mode: matchMode.value, durationMinutes: Number(matchDuration.value) };
+  if (!MATCH_MODES.includes(settings.mode) || !VERSUS_DURATIONS.includes(settings.durationMinutes)) return;
+  const current = currentSettings();
+  if (settings.mode === current.mode && settings.durationMinutes === current.durationMinutes) return;
+  draftSettings = settings;
+  if (session && send({ type: 'settings', ...settings })) pendingSettings = settings;
+  render();
+}
+
+function renderMatchSettings() {
+  const { mode, durationMinutes } = currentSettings();
+  matchMode.value = mode;
+  matchDuration.value = String(durationMinutes);
+  matchMode.disabled = matchDuration.disabled = !canEditMatchSettings();
+  get('match-duration-row').hidden = mode !== 'versus';
+}
+
+function pilotLabel(index, names) {
+  const name = names?.[index] ?? online.playerName(index);
+  const ship = text(index === 0 ? 'blue' : 'red');
+  if (!name) return ship;
+  const otherName = names?.[1 - index] ?? online.playerName(1 - index);
+  return name === otherName ? `${name} (${ship})` : name;
+}
+
+function setText(node, label) {
+  if (node.textContent !== label) node.textContent = label;
+}
+
+function renderVersusHud() {
+  if (versusHud.hidden) return;
+  const seconds = Math.ceil(online.remainingMs / 1000);
+  const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  if (versusClock.textContent !== clock) {
+    versusClock.setAttribute('aria-label', text('timeLeft', clock));
+    versusClock.textContent = clock;
+  }
+  const kills = activeRound ? game.kills : noKills;
+  versusKills.forEach((node, index) => {
+    const label = `${text(index === 0 ? 'blueShort' : 'redShort')} ${kills[index]}`;
+    if (node.textContent === label) return;
+    node.setAttribute('aria-label', text('kills', pilotLabel(index), kills[index]));
+    node.textContent = label;
+  });
+}
+
+function renderVersusResult(round) {
+  const title = round.reason === 'left' ? text('leftRound') :
+    round.winner === null ? text('tie') : text('winner', pilotLabel(round.winner, round.playerNames));
+  setText(get('versus-result-title'), title);
+  const kills = round.kills ?? noKills;
+  const totals = kills.map((count, index) => text('kills', pilotLabel(index, round.playerNames), count));
+  setText(get('versus-result-totals'), totals.join('\n'));
+}
+
 function ready() {
   const me = state?.players[seat];
-  if (!session?.connected || !me || readyPending || !game?.loaded || !state.players.every(player => player.connected)) return;
+  if (!session?.connected || !me || readyPending || pendingSettings || !game?.loaded ||
+      !state.players.every(player => player.connected)) return;
   if (state.phase === 'finished' && me.ready) return;
   if (!['lobby', 'finished'].includes(state.phase)) return;
   if (!me.ready) enterFullscreen();
-  readyPending = send({ type: 'ready', input, ready: !me.ready });
+  readyPending = send({ type: 'ready', input, ready: !me.ready, settingsRevision: state.settingsRevision });
   status = '';
   render();
 }
@@ -264,7 +365,9 @@ function render() {
   const inGame = phase === 'playing' || phase === 'paused';
   const paused = inGame && (phase === 'paused' || !session?.connected);
   const finished = phase === 'finished';
-  const canReady = Boolean(game?.loaded && session?.connected && !readyPending && state?.players.every(player => player.connected));
+  const versus = state?.round?.mode === 'versus';
+  const canReady = Boolean(game?.loaded && session?.connected && !readyPending && !pendingSettings &&
+    state?.players.every(player => player.connected));
   get('room-entry').hidden = joined;
   get('room-info').hidden = !joined;
   get('button-container').hidden = !joined;
@@ -277,6 +380,11 @@ function render() {
   renderFullscreenButton();
   get('online-pause').hidden = !paused;
   if (paused) get('online-pause').textContent = text(session?.connected ? 'paused' : 'reconnecting');
+  renderMatchSettings();
+  versusHud.hidden = !inGame || !versus;
+  get('hud-score').hidden = versus;
+  get('game-over-score').hidden = versus;
+  get('versus-results').hidden = !finished || !versus;
 
   for (const button of accessButtons) {
     const selected = button.dataset.access === input;
@@ -285,8 +393,8 @@ function render() {
     button.disabled = Boolean(session && (!session.connected || me?.ready || inGame));
   }
   for (const button of difficultyButtons) button.disabled = seat === 1 || inGame || Boolean(me?.ready);
-  if (game && state?.difficulty) {
-    difficulty = state.difficulty;
+  if (game) {
+    difficulty = state?.difficulty ?? difficulty;
     game.setDifficulty(difficulty);
   }
 
@@ -320,16 +428,19 @@ function render() {
     if (state.hasFrame && !incomingFrame) return;
     activeRound = state.round.id;
     lastPublishedAt = 0;
+    lastPublishedKills = 0;
     hostActed = false;
     game.start();
     if (incomingFrame) game.receive(incomingFrame, online.isHost);
     incomingFrame = null;
   }
   if (inGame) game.pause(paused);
+  renderVersusHud();
   if (finished) {
     activeRound = null;
     incomingFrame = null;
     game.result(state.round.score);
+    if (versus) renderVersusResult(state.round);
   }
 }
 
@@ -354,7 +465,7 @@ for (const button of accessButtons) button.addEventListener('click', () => {
   if (!INPUT_MODES.includes(button.dataset.access)) return;
   input = button.dataset.access;
   localStorage.setItem('spaceAdventureCoopInput', input);
-  if (session?.connected) send({ type: 'ready', input, ready: false });
+  if (session?.connected) send({ type: 'ready', input, ready: false, settingsRevision: state?.settingsRevision });
   render();
 });
 function saveName() {
@@ -364,6 +475,8 @@ function saveName() {
   if (session?.connected && state?.phase === 'lobby' && name !== online.playerName(seat)) send({ type: 'name', name });
 }
 nameInput.addEventListener('change', saveName);
+matchMode.addEventListener('change', chooseMatchSettings);
+matchDuration.addEventListener('change', chooseMatchSettings);
 get('create-room').addEventListener('click', () => createRoom());
 get('join-room').addEventListener('submit', event => {
   event.preventDefault();
@@ -401,6 +514,7 @@ setInterval(() => {
     socket.send(ROOM_PING);
   }
 }, 1000);
+setInterval(renderVersusHud, 125);
 
 await import('../space-invaders-fruits/game.js');
 render();

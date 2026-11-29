@@ -143,6 +143,7 @@ import { ONLINE_WORLD } from '../space-adventure-coop/protocol.js';
   let menuMusicStarted = false;
   let rafId = null;
   let score = 0;
+  let kills = [0, 0];
   let lives = 3;
   let enemySpawnTimer = 0;
   let currentSpawnDelay = 10000;
@@ -181,6 +182,10 @@ import { ONLINE_WORLD } from '../space-adventure-coop/protocol.js';
 
   function gameNow() {
     return online ? (pausedAt ?? performance.now()) - onlineTimeOffset : performance.now();
+  }
+
+  function isVersus() {
+    return online?.mode === 'versus';
   }
 
   function usesGazeField() {
@@ -548,7 +553,7 @@ import { ONLINE_WORLD } from '../space-adventure-coop/protocol.js';
   }
 
   function getProjectileSpeed(ship = selectedShip) {
-    return getProjectileStyle(ship) === 'redLaser' ? 760 : 350;
+    return isVersus() || getProjectileStyle(ship) === 'redLaser' ? 760 : 350;
   }
 
   function getEnemyMaxHp(enemy) {
@@ -562,6 +567,7 @@ import { ONLINE_WORLD } from '../space-adventure-coop/protocol.js';
     const style = getProjectileStyle(ship);
     return {
       ...(online && { id: nextProjectileId++ }),
+      ...(isVersus() && { seat: ship === 'red' ? 1 : 0 }),
       x,
       y,
       vx,
@@ -569,7 +575,7 @@ import { ONLINE_WORLD } from '../space-adventure-coop/protocol.js';
       speed,
       targetId,
       homing,
-      turnRate: style === 'redLaser' ? 4.5 : 3.1,
+      turnRate: isVersus() || style === 'redLaser' ? 4.5 : 3.1,
       r: style === 'redLaser' ? 6 : 9,
       trail: [],
       style
@@ -598,11 +604,6 @@ import { ONLINE_WORLD } from '../space-adventure-coop/protocol.js';
 
   function updateShipPanelLanguage() {
     const lang = getCurrentLanguage();
-
-    shipSelectTitle.textContent =
-      lang === 'fr' ? (online ? 'VAISSEAUX DE L’ÉQUIPE' : 'CHOISIS TON VAISSEAU') :
-      lang === 'ja' ? (online ? 'チームの機体' : '機体を選ぼう') :
-      (online ? 'TEAM SHIPS' : 'CHOOSE YOUR SHIP');
 
     shipCards.forEach((card) => {
       const shipId = card.dataset.ship;
@@ -841,6 +842,8 @@ import { ONLINE_WORLD } from '../space-adventure-coop/protocol.js';
   }
 
   function updateGame(dt) {
+    if (isVersus() && online.remainingMs <= 0) return;
+
     player.cooldown = Math.max(0, player.cooldown - dt);
     players.blue.cooldown = Math.max(0, players.blue.cooldown - dt);
     players.red.cooldown = Math.max(0, players.red.cooldown - dt);
@@ -992,20 +995,11 @@ import { ONLINE_WORLD } from '../space-adventure-coop/protocol.js';
             bullets.splice(j, 1);
             playSfx('hit');
 
-            if (e.eyegazeTile) {
-              enemies.splice(i, 1);
-              score += 10;
-              spawnProjectileBurst(e.x, e.y, e.size);
-              playSfx('destroy');
-              updateHud();
-              break;
-            }
-
-            applyDamageToEnemy(e);
-
-            if (e.hp <= 0) {
+            if (!e.eyegazeTile) applyDamageToEnemy(e);
+            if (e.eyegazeTile || e.hp <= 0) {
               enemies.splice(i, 1);
               score += e.type === 'laser' ? 30 : e.type === 'tank' ? 20 : 10;
+              if (isVersus() && (b.seat === 0 || b.seat === 1)) kills[b.seat] += 1;
               spawnProjectileBurst(e.x, e.y, e.size);
               playSfx('destroy');
               updateHud();
@@ -2374,7 +2368,7 @@ import { ONLINE_WORLD } from '../space-adventure-coop/protocol.js';
   }
 
   function hasLimitedLives() {
-    return difficulty !== 'normal';
+    return difficulty !== 'normal' && !isVersus();
   }
 
   function loseLife() {
@@ -2443,7 +2437,7 @@ import { ONLINE_WORLD } from '../space-adventure-coop/protocol.js';
 
   function getAmmoRegenPerSecond(ship = selectedShip) {
     const baseRegen = difficulty === 'competitive' ? 0.22 : 0.3;
-    return ship === 'blue' ? baseRegen * 0.7 : baseRegen;
+    return ship === 'blue' && !isVersus() ? baseRegen * 0.7 : baseRegen;
   }
 
   function renderAmmoFill(fillNode, energy, ship = 'blue') {
@@ -2553,6 +2547,7 @@ import { ONLINE_WORLD } from '../space-adventure-coop/protocol.js';
     return {
       now: gameNow(),
       score,
+      ...(isVersus() && { kills: [...kills] }),
       lives,
       players,
       player,
@@ -2583,6 +2578,7 @@ import { ONLINE_WORLD } from '../space-adventure-coop/protocol.js';
     const targetShots = frame.bullets.map(shot => ({ ...shot }));
 
     score = frame.score;
+    if (isVersus() && frame.kills) kills = [...frame.kills];
     lives = frame.lives;
     Object.assign(player, frame.player);
     Object.assign(players.blue, frame.players.blue);
@@ -2652,6 +2648,7 @@ import { ONLINE_WORLD } from '../space-adventure-coop/protocol.js';
 
   function fireOnlinePlayer(seat, targetId) {
     if (!running || pausedAt !== null || gameOverPending) return;
+    if (isVersus() && online.remainingMs <= 0) return;
     const ship = seat === 0 ? 'blue' : 'red';
     if (online.inputs[seat] === 'gaze') {
       launchEyegazeProjectile(findEnemyById(targetId), ship, players[ship]);
@@ -2728,7 +2725,8 @@ import { ONLINE_WORLD } from '../space-adventure-coop/protocol.js';
       players.red.cooldown = 0;
     }
     score = 0;
-    lives = getStartingShields();
+    kills = [0, 0];
+    lives = isVersus() ? 0 : getStartingShields();
     bullets.length = 0;
     enemies.length = 0;
     fxBursts.length = 0;
@@ -2744,7 +2742,7 @@ import { ONLINE_WORLD } from '../space-adventure-coop/protocol.js';
     screenShakeStrength = 0;
     gameOverPending = false;
     gameOverPendingAt = 0;
-    normalModeEndsAt = difficulty === 'normal' ? gameNow() + NORMAL_MODE_DURATION_MS : 0;
+    normalModeEndsAt = difficulty === 'normal' && !isVersus() ? gameNow() + NORMAL_MODE_DURATION_MS : 0;
     player.x = arenaWidth * 0.5;
     running = true;
     updateHudLanguage();
@@ -2905,6 +2903,18 @@ import { ONLINE_WORLD } from '../space-adventure-coop/protocol.js';
 
   function applyDifficulty(mode) {
     difficulty = ['normal', 'hard', 'competitive'].includes(mode) ? mode : 'normal';
+    const versus = isVersus();
+    const lang = getCurrentLanguage();
+    document.documentElement.classList.toggle('versus-ship-profiles', versus);
+    if (versus) {
+      shipSelectTitle.textContent = lang === 'fr' ? 'VAISSEAUX DES PILOTES' : lang === 'ja' ? 'パイロットの機体' : 'PILOT SHIPS';
+    } else {
+      shipSelectTitle.textContent =
+        lang === 'fr' ? (online ? 'VAISSEAUX DE L’ÉQUIPE' : 'CHOISIS TON VAISSEAU') :
+        lang === 'ja' ? (online ? 'チームの機体' : '機体を選ぼう') :
+        (online ? 'TEAM SHIPS' : 'CHOOSE YOUR SHIP');
+    }
+
     const modeButtons = Array.from(document.querySelectorAll('#stop-action-mode-segmented-control .stop-action-mode-btn'));
     modeButtons.forEach((button) => {
       const selected = button.dataset.mode === difficulty;
@@ -2920,16 +2930,15 @@ import { ONLINE_WORLD } from '../space-adventure-coop/protocol.js';
       desc.dataset.en = 'Enemies are faster and spawn faster. Armored enemies also appear.';
       desc.dataset.ja = '敵の速度と出現が速くなります。装甲敵も登場します。';
     } else if (difficulty === 'competitive') {
-      desc.dataset.fr = 'Les ennemis sont encore plus rapides et apparaissent encore plus vite. Il y a moins de vies.';
-      desc.dataset.en = 'Enemies are even faster and spawn even faster. You also have fewer shields.';
-      desc.dataset.ja = '敵はさらに速く出現もさらに早くなります。ライフも少なくなります。';
+      desc.dataset.fr = 'Les ennemis sont encore plus rapides et apparaissent encore plus vite.' + (versus ? '' : ' Il y a moins de vies.');
+      desc.dataset.en = 'Enemies are even faster and spawn even faster.' + (versus ? '' : ' You also have fewer shields.');
+      desc.dataset.ja = '敵はさらに速く出現もさらに早くなります。' + (versus ? '' : 'ライフも少なくなります。');
     } else {
-      desc.dataset.fr = 'Cadence équilibrée pour commencer. Partie limitée à 5 minutes.';
-      desc.dataset.en = 'Balanced pace to get started. Match is limited to 5 minutes.';
-      desc.dataset.ja = '始めやすいバランス設定です。5分で終了します。';
+      desc.dataset.fr = 'Cadence équilibrée pour commencer.' + (versus ? '' : ' Partie limitée à 5 minutes.');
+      desc.dataset.en = 'Balanced pace to get started.' + (versus ? '' : ' Match is limited to 5 minutes.');
+      desc.dataset.ja = '始めやすいバランス設定です。' + (versus ? '' : '5分で終了します。');
     }
 
-    const lang = getCurrentLanguage();
     desc.textContent = lang === 'en' ? desc.dataset.en : lang === 'ja' ? desc.dataset.ja : desc.dataset.fr;
     updateAmmoMeter();
   }
@@ -3093,6 +3102,7 @@ import { ONLINE_WORLD } from '../space-adventure-coop/protocol.js';
   startMenuStars();
   if (online) online.attach({
     get loaded() { return assetsReady; },
+    get kills() { return kills; },
     assignShip: applyShipChoice,
     setDifficulty: applyDifficulty,
     start: startGame,
