@@ -6,7 +6,7 @@ const copy = {
   en: {
     time: value => `${value} s`,
     lit: decoration => `${decoration} lit up.`,
-    highlighted: decoration => `${decoration} glowing brighter.`,
+    target: (presses, seconds) => `${presses} presses in ${seconds} seconds per stage.`,
     complete: 'Tree complete',
     finished: 'Round complete',
     summary: (score, count, total, presses) => `Score ${score} · ${count}/${total} decoration types · ${presses} ${presses === 1 ? 'press' : 'presses'}`,
@@ -16,7 +16,7 @@ const copy = {
   fr: {
     time: value => `${value} s`,
     lit: decoration => `Décoration allumée : ${decoration}.`,
-    highlighted: decoration => `Décoration mise en valeur : ${decoration}.`,
+    target: (presses, seconds) => `${presses} pressions en ${seconds} secondes par étape.`,
     complete: 'Sapin décoré',
     finished: 'Partie terminée',
     summary: (score, count, total, presses) => `Score ${score} · ${count}/${total} types de décorations · ${presses} ${presses === 1 ? 'pression' : 'pressions'}`,
@@ -26,7 +26,7 @@ const copy = {
   ja: {
     time: value => `${value}秒`,
     lit: decoration => `${decoration}が光ったよ。`,
-    highlighted: decoration => `${decoration}が明るくなったよ。`,
+    target: (presses, seconds) => `各ステージで ${seconds} 秒以内に ${presses} 回押そう。`,
     complete: 'ツリーのかざりつけ完了',
     finished: 'ラウンド終了',
     summary: (score, count, total, presses) => `スコア ${score}・飾り ${count}/${total} 種類・${presses} 回`,
@@ -36,15 +36,21 @@ const copy = {
 };
 
 const decorationBonus = 10;
+const difficulties = {
+  easy: { target: 2, seconds: 12 },
+  medium: { target: 4, seconds: 9 },
+  hard: { target: 6, seconds: 6 }
+};
 const menu = document.getElementById('control-panel');
 const form = document.getElementById('game-menu');
 const startButton = document.getElementById('control-panel-start-button');
 const modeButtons = document.querySelectorAll('[data-mode]');
 const freeDescription = document.getElementById('free-description');
 const timedDescription = document.getElementById('timed-description');
+const freeSettings = document.getElementById('free-settings');
 const timedSettings = document.getElementById('timed-settings');
-const pressTarget = document.getElementById('press-target');
-const timeLimit = document.getElementById('time-limit');
+const decorationTime = document.getElementById('decoration-time');
+const difficultyTarget = document.getElementById('difficulty-target');
 const game = document.getElementById('game-screen');
 const sceneButton = document.getElementById('scene-activate');
 const menuButton = document.getElementById('menu-button');
@@ -79,6 +85,11 @@ function language() {
   return Object.hasOwn(copy, lang) ? lang : 'en';
 }
 
+function updateDifficultyTarget() {
+  const { target, seconds } = difficulties[form.elements.difficulty.value];
+  difficultyTarget.textContent = copy[language()].target(target, seconds);
+}
+
 function setMode(nextMode) {
   mode = nextMode;
   const timed = mode === 'timed';
@@ -89,12 +100,15 @@ function setMode(nextMode) {
   }
   freeDescription.hidden = timed;
   timedDescription.hidden = !timed;
+  freeSettings.hidden = timed;
+  freeSettings.disabled = timed;
   timedSettings.hidden = !timed;
   timedSettings.disabled = !timed;
+  if (timed) updateDifficultyTarget();
 }
 
 function recordKey() {
-  return `adaptatech-christmas-tree-best:${attempt.target}:${attempt.seconds}`;
+  return `adaptatech-christmas-tree-best:${attempt.difficulty}`;
 }
 
 function beatsRecord(result, best) {
@@ -176,17 +190,18 @@ function restoreMenuAfterFullscreen() {
 function startGame() {
   const timed = mode === 'timed';
   const enteringGame = screen === 'menu';
+  const difficulty = form.elements.difficulty.value;
   clearInterval(clockId);
   clearTimeout(replayId);
-  attempt = {
-    target: timed ? pressTarget.valueAsNumber : 0,
-    seconds: timed ? timeLimit.valueAsNumber : 0,
+  attempt = timed ? {
+    difficulty,
+    ...difficulties[difficulty],
     startedAt: null,
     deadline: null,
     stagePresses: 0,
     totalPresses: 0,
     lit: 0
-  };
+  } : { decorationDuration: decorationTime.valueAsNumber * 1000 };
   tree.reset();
   screen = 'play';
   menu.hidden = true;
@@ -215,16 +230,17 @@ function showMenu() {
   screen = 'menu';
   audio.stop();
   sky.stop();
+  tree.reset();
   leaveFullscreen();
   game.hidden = true;
   menu.hidden = false;
   startButton.focus();
 }
 
-function announceDecoration(index, isHighlight = false) {
+function announceDecoration(index) {
   const lang = language();
   const name = decorationGroups[index].name[lang];
-  decorationStatus.textContent = copy[lang][isHighlight ? 'highlighted' : 'lit'](name);
+  decorationStatus.textContent = copy[lang].lit(name);
 }
 
 function finishRun(complete, now) {
@@ -267,16 +283,7 @@ function activateScene() {
   audio.ding();
 
   if (mode === 'free') {
-    const index = attempt.totalPresses % decorationGroups.length;
-    attempt.totalPresses++;
-    if (attempt.lit === decorationGroups.length) {
-      tree.highlight(index);
-      announceDecoration(index, true);
-    } else {
-      tree.lightNext();
-      attempt.lit++;
-      announceDecoration(index);
-    }
+    announceDecoration(tree.lightDecoration(now, attempt.decorationDuration));
     return;
   }
 
@@ -289,9 +296,9 @@ function activateScene() {
   attempt.totalPresses++;
   attempt.stagePresses++;
   if (attempt.stagePresses === attempt.target) {
-    const index = tree.lightNext();
+    tree.lightGroup(attempt.lit, now);
+    announceDecoration(attempt.lit);
     attempt.lit++;
-    announceDecoration(index);
     if (attempt.lit === decorationGroups.length) {
       finishRun(true, now);
       return;
@@ -307,10 +314,14 @@ form.addEventListener('submit', event => {
   event.preventDefault();
   startGame();
 });
+timedSettings.addEventListener('change', updateDifficultyTarget);
 for (const button of modeButtons) {
   button.addEventListener('click', () => setMode(button.dataset.mode));
 }
-document.getElementById('language-toggle').addEventListener('click', () => toggleLanguage());
+document.getElementById('language-toggle').addEventListener('click', () => {
+  toggleLanguage();
+  if (mode === 'timed') updateDifficultyTarget();
+});
 sceneButton.addEventListener('click', activateScene);
 menuButton.addEventListener('click', showMenu);
 soundButton.addEventListener('click', () => {

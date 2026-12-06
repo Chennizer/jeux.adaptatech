@@ -179,140 +179,208 @@ function evergreen(ctx) {
   }
 }
 
-function lights(ctx, emphasis) {
-  const strands = [[67, 22, 2, 9], [106, 42, -5, 18], [172, 76, 14, 21],
-    [246, 112, -14, 26], [317, 150, 11, 27], [366, 172, -9, 27]];
-  const bulbs = [
-    ['#ffe78a', '#ffc34aab'], ['#ff9da8', '#fa467aab'], ['#a4eeff', '#36c7faab'],
-    ['#c6ffc0', '#62e580ab'], ['#e3bbff', '#b588ffb0'], ['#ffca9a', '#ff8d55ab']
-  ];
-  for (const [strand, [y, width, tilt, dip]] of strands.entries()) {
+const bulbColors = [
+  ['#ffe78a', '#ffc34aab'], ['#ff9da8', '#fa467aab'], ['#a4eeff', '#36c7faab'],
+  ['#c6ffc0', '#62e580ab'], ['#e3bbff', '#b588ffb0'], ['#ffca9a', '#ff8d55ab']
+];
+
+function garland(ctx, [, y, width, tilt, dip], strand, progress) {
+  ctx.beginPath();
+  ctx.moveTo(-width, y);
+  ctx.quadraticCurveTo(0, y + dip * 2, width, y + tilt);
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = '#cfc08d82';
+  ctx.stroke();
+
+  const bulbIntervals = Math.round(width / 6.5);
+  const wave = progress * 1.3 - .15;
+  for (let i = 0; i <= bulbIntervals; i++) {
+    const t = i / bulbIntervals;
+    const x = (2 * t - 1) * width;
+    const bulbY = y + 4 * (1 - t) * t * dip + t * t * tilt;
+    const [light, halo] = bulbColors[(i + 2 * strand) % bulbColors.length];
+    const shine = Math.max(0, 1 - Math.abs(t - wave) / .15);
+    glow(ctx, x, bulbY, 16 + 13 * shine, halo);
+    disc(ctx, x, bulbY, 3.9 + 1.9 * shine, light);
+    disc(ctx, x - .5, bulbY - .7, 1.55 + shine, '#fffef2');
+  }
+}
+
+const baubleColors = [
+  ['#ffe0cd', '#f98274', '#ce4346', '#70263c', '#f680667f'],
+  ['#f6f8ff', '#a9ccff', '#4f91dc', '#2d427b', '#7eb7ff7f'],
+  ['#fffae2', '#ffe29a', '#e4a54c', '#93663a', '#ffd77c87'],
+  ['#fde6ff', '#d8a9fa', '#a060b9', '#623676', '#e4a2ff80']
+];
+
+function bauble(ctx, [x, y], index) {
+  const [shine, light, color, shade, halo] = baubleColors[index % baubleColors.length];
+  glow(ctx, x, y, 23, halo);
+  const glass = ctx.createRadialGradient(x - 4, y - 5, 1, x + 1, y + 3, 15);
+  glass.addColorStop(0, shine);
+  glass.addColorStop(.27, light);
+  glass.addColorStop(.64, color);
+  glass.addColorStop(1, shade);
+  ctx.fillStyle = '#f5d99d';
+  ctx.fillRect(x - 3, y - 14, 6, 4);
+  disc(ctx, x, y, 12.3, glass);
+  disc(ctx, x - 4, y - 5, 2.1, '#fff8e0d8');
+}
+
+function largeBulb(ctx, [x, y, angle], index, progress) {
+  const [light, halo] = bulbColors[(index + 2) % bulbColors.length];
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  glow(ctx, 0, 2, 31 + 12 * (1 - progress), halo);
+  ctx.fillStyle = '#cda46a';
+  ctx.fillRect(-5, -17, 10, 7);
+  ctx.fillStyle = '#fff0ba';
+  ctx.fillRect(-6, -16, 12, 2);
+
+  const glass = ctx.createRadialGradient(-3, -1, 1, 2, 5, 17);
+  glass.addColorStop(0, '#fffdf1');
+  glass.addColorStop(.42, light);
+  glass.addColorStop(1, halo);
+  ctx.fillStyle = glass;
+  ctx.beginPath();
+  ctx.moveTo(-5, -11);
+  ctx.bezierCurveTo(-15, -4, -12, 8, 0, 19);
+  ctx.bezierCurveTo(12, 8, 15, -4, 5, -11);
+  ctx.closePath();
+  ctx.fill();
+  disc(ctx, -3, -4, 2.4, '#fffcdf');
+}
+
+function icicle(ctx, [x, y, angle], _index, progress) {
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  glow(ctx, 0, 4, 28 + 9 * (1 - progress), '#69d9ff9b');
+  const ice = ctx.createLinearGradient(-9, -10, 8, 17);
+  ice.addColorStop(0, '#f2ffff');
+  ice.addColorStop(.48, '#7de7ff');
+  ice.addColorStop(1, '#7198ed');
+  ctx.fillStyle = ice;
+  ctx.beginPath();
+  ctx.moveTo(-9, -12);
+  ctx.lineTo(8, -12);
+  ctx.lineTo(5, 4);
+  ctx.lineTo(2, 0);
+  ctx.lineTo(-1, 24);
+  ctx.lineTo(-5, 2);
+  ctx.lineTo(-8, 10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#edffffc9';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(-4, -8);
+  ctx.lineTo(-1, 14);
+  ctx.stroke();
+}
+
+function lantern(ctx, [x, y], _index, progress) {
+  ctx.translate(x, y);
+  glow(ctx, 0, 0, 38 + 14 * (1 - progress), '#ffbb678e');
+  ctx.strokeStyle = '#fad596';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(0, -17);
+  ctx.lineTo(0, -22);
+  ctx.stroke();
+  const glass = ctx.createRadialGradient(0, 3, 1, 0, 3, 16);
+  glass.addColorStop(0, '#fff7bf');
+  glass.addColorStop(.56, '#ffd480');
+  glass.addColorStop(1, '#ce6847');
+  ctx.fillStyle = glass;
+  ctx.fillRect(-9, -9, 18, 22);
+  ctx.fillStyle = '#a86c42';
+  ctx.beginPath();
+  ctx.moveTo(-13, -9);
+  ctx.lineTo(0, -19);
+  ctx.lineTo(13, -9);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#976443';
+  ctx.strokeRect(-9, -9, 18, 22);
+  ctx.fillRect(-11, 13, 22, 3);
+  ctx.fillStyle = '#fffeed';
+  ctx.beginPath();
+  ctx.moveTo(0, -6);
+  ctx.bezierCurveTo(-9, 7, -4, 10, 0, 10);
+  ctx.bezierCurveTo(5, 10, 8, 4, 0, -6);
+  ctx.fill();
+  ctx.fillStyle = '#d5965e';
+  ctx.fillRect(-1, 0, 2, 13);
+}
+
+function candyCane(ctx, [x, y, angle]) {
+  glow(ctx, x, y, 20, '#ffedef4b');
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(0, 16);
+  ctx.lineTo(0, -6);
+  ctx.bezierCurveTo(0, -18, 15, -18, 15, -7);
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = '#fff9e5';
+  ctx.stroke();
+  ctx.lineWidth = 6;
+  ctx.lineCap = 'butt';
+  ctx.strokeStyle = '#c54345';
+  ctx.setLineDash([3.6, 4.6]);
+  ctx.stroke();
+}
+
+function snowflake(ctx, [x, y]) {
+  glow(ctx, x, y, 25, '#b4ebff90');
+  ctx.translate(x, y);
+  ctx.strokeStyle = '#d7f7ff';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 6; i++) {
     ctx.beginPath();
-    ctx.moveTo(-width, y);
-    ctx.quadraticCurveTo(0, y + dip * 2, width, y + tilt);
-    ctx.lineWidth = 1.6;
-    ctx.strokeStyle = '#cfc08d82';
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, -12);
+    ctx.moveTo(-3, -7);
+    ctx.lineTo(0, -9);
+    ctx.lineTo(3, -7);
     ctx.stroke();
-
-    const bulbIntervals = Math.round(width / 6.5);
-    for (let i = 0; i <= bulbIntervals; i++) {
-      const t = i / bulbIntervals;
-      const x = (2 * t - 1) * width;
-      const bulbY = y + 4 * (1 - t) * t * dip + t * t * tilt;
-      const [light, halo] = bulbs[(i + 2 * strand) % bulbs.length];
-      glow(ctx, x, bulbY, 16 + 8 * emphasis, halo);
-      disc(ctx, x, bulbY, 3.9 + emphasis, light);
-      disc(ctx, x - .5, bulbY - .7, 1.55, '#fffef2');
-    }
+    ctx.rotate(Math.PI / 3);
   }
 }
 
-function baubles(ctx, emphasis) {
-  const positions = [[-16, 79], [35, 136], [-46, 158], [70, 207], [-77, 214], [22, 226],
-    [-96, 293], [52, 283], [115, 306], [-145, 351], [-30, 362], [73, 374], [144, 350]];
-  const colors = [
-    ['#ffe0cd', '#f98274', '#ce4346', '#70263c', '#f680667f'],
-    ['#f6f8ff', '#a9ccff', '#4f91dc', '#2d427b', '#7eb7ff7f'],
-    ['#fffae2', '#ffe29a', '#e4a54c', '#93663a', '#ffd77c87'],
-    ['#fde6ff', '#d8a9fa', '#a060b9', '#623676', '#e4a2ff80']
-  ];
-  for (const [index, [x, y]] of positions.entries()) {
-    const [shine, light, color, shade, halo] = colors[index % colors.length];
-    glow(ctx, x, y, 23 + 9 * emphasis, halo);
-    const glass = ctx.createRadialGradient(x - 4, y - 5, 1, x + 1, y + 3, 15);
-    glass.addColorStop(0, shine);
-    glass.addColorStop(.27, light);
-    glass.addColorStop(.64, color);
-    glass.addColorStop(1, shade);
-    ctx.fillStyle = '#f5d99d';
-    ctx.fillRect(x - 3, y - 14, 6, 4);
-    disc(ctx, x, y, 12.3, glass);
-    disc(ctx, x - 4, y - 5, 2.1, '#fff8e0d8');
-  }
+function bow(ctx, [x, y]) {
+  glow(ctx, x, y, 24, '#f894ba60');
+  ctx.fillStyle = '#b95d7d';
+  ctx.beginPath();
+  ctx.moveTo(x - 3, y);
+  ctx.lineTo(x - 10, y + 14);
+  ctx.lineTo(x - 3, y + 11);
+  ctx.lineTo(x, y + 14);
+  ctx.lineTo(x + 2, y + 5);
+  ctx.lineTo(x + 7, y + 15);
+  ctx.lineTo(x + 8, y + 11);
+  ctx.lineTo(x + 14, y + 12);
+  ctx.lineTo(x + 3, y);
+  ctx.fill();
+  const satin = ctx.createLinearGradient(0, y - 9, 0, y + 5);
+  satin.addColorStop(0, '#ffd0d5');
+  satin.addColorStop(.55, '#e49bb5');
+  satin.addColorStop(1, '#9e4c6b');
+  ctx.fillStyle = satin;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.bezierCurveTo(x - 17, y - 17, x - 22, y - 8, x - 16, y + 2);
+  ctx.quadraticCurveTo(x - 14, y + 9, x, y + 2);
+  ctx.bezierCurveTo(x + 18, y + 10, x + 24, y - 7, x + 15, y - 9);
+  ctx.quadraticCurveTo(x + 11, y - 12, x, y);
+  ctx.fill();
+  disc(ctx, x, y, 3.5, '#fbe0d2');
 }
 
-function candyCanes(ctx, emphasis) {
-  const positions = [[17, 91, .28], [-54, 183, -.3], [50, 237, .25],
-    [-62, 294, .35], [87, 337, -.25], [-116, 363, -.28]];
-  for (const [x, y, angle] of positions) {
-    glow(ctx, x, y, 20 + emphasis * 8, '#ffedef4b');
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(angle);
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(0, 16);
-    ctx.lineTo(0, -6);
-    ctx.bezierCurveTo(0, -18, 15, -18, 15, -7);
-    ctx.lineWidth = 7;
-    ctx.strokeStyle = '#fff9e5';
-    ctx.stroke();
-    ctx.lineWidth = 6;
-    ctx.lineCap = 'butt';
-    ctx.strokeStyle = '#c54345';
-    ctx.setLineDash([3.6, 4.6]);
-    ctx.stroke();
-    ctx.restore();
-  }
-}
-
-function snowflakes(ctx, emphasis) {
-  const positions = [[-5, 137], [9, 186], [-87, 258], [83, 262], [-11, 287], [-76, 345], [36, 361], [158, 374]];
-  for (const [x, y] of positions) {
-    glow(ctx, x, y, 25 + emphasis * 9, '#b4ebff90');
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.strokeStyle = '#d7f7ff';
-    ctx.lineCap = 'round';
-    ctx.lineWidth = 2;
-    for (let i = 0; i < 6; i++) {
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(0, -12);
-      ctx.moveTo(-3, -7);
-      ctx.lineTo(0, -9);
-      ctx.lineTo(3, -7);
-      ctx.stroke();
-      ctx.rotate(Math.PI / 3);
-    }
-    ctx.restore();
-  }
-}
-
-function bows(ctx, emphasis) {
-  const positions = [[3, 57], [-27, 132], [44, 179], [-44, 236], [1, 268], [-121, 323], [124, 327], [-3, 379]];
-  for (const [x, y] of positions) {
-    glow(ctx, x, y, 24 + emphasis * 8, '#f894ba60');
-    ctx.fillStyle = '#b95d7d';
-    ctx.beginPath();
-    ctx.moveTo(x - 3, y);
-    ctx.lineTo(x - 10, y + 14);
-    ctx.lineTo(x - 3, y + 11);
-    ctx.lineTo(x, y + 14);
-    ctx.lineTo(x + 2, y + 5);
-    ctx.lineTo(x + 7, y + 15);
-    ctx.lineTo(x + 8, y + 11);
-    ctx.lineTo(x + 14, y + 12);
-    ctx.lineTo(x + 3, y);
-    ctx.fill();
-    const satin = ctx.createLinearGradient(0, y - 9, 0, y + 5);
-    satin.addColorStop(0, '#ffd0d5');
-    satin.addColorStop(.55, '#e49bb5');
-    satin.addColorStop(1, '#9e4c6b');
-    ctx.fillStyle = satin;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.bezierCurveTo(x - 17, y - 17, x - 22, y - 8, x - 16, y + 2);
-    ctx.quadraticCurveTo(x - 14, y + 9, x, y + 2);
-    ctx.bezierCurveTo(x + 18, y + 10, x + 24, y - 7, x + 15, y - 9);
-    ctx.quadraticCurveTo(x + 11, y - 12, x, y);
-    ctx.fill();
-    disc(ctx, x, y, 3.5, '#fbe0d2');
-  }
-}
-
-function star(ctx, emphasis) {
-  const y = -14;
+function star(ctx, [, y], _index, progress) {
+  const emphasis = 1 - progress;
   glow(ctx, 0, y, 79 + emphasis * 16, '#ffc76591');
   glow(ctx, 0, y, 43 + emphasis * 8, '#ffde917e');
   const gold = ctx.createLinearGradient(0, y - 25, 0, y + 24);
@@ -334,51 +402,196 @@ function star(ctx, emphasis) {
 }
 
 export const decorationGroups = [
-  { draw: lights, name: { en: 'Fairy lights', fr: 'Guirlandes lumineuses', ja: '電飾' } },
-  { draw: baubles, name: { en: 'Colorful ornaments', fr: 'Boules multicolores', ja: 'カラフルなオーナメント' } },
-  { draw: candyCanes, name: { en: 'Candy canes', fr: 'Cannes de bonbon', ja: 'キャンディケイン' } },
-  { draw: snowflakes, name: { en: 'Snowflakes', fr: 'Flocons', ja: '雪の結晶' } },
-  { draw: bows, name: { en: 'Ribbons', fr: 'Rubans', ja: 'リボン' } },
-  { draw: star, name: { en: 'Star', fr: 'Étoile', ja: '星' } }
+  {
+    draw: garland,
+    name: { en: 'Fairy lights', fr: 'Guirlandes lumineuses', ja: '電飾' },
+    positions: [[0, 246, 112, -14, 26], [0, 106, 42, -5, 18], [0, 366, 172, -9, 27],
+      [0, 172, 76, 14, 21], [0, 317, 150, 11, 27], [0, 67, 22, 2, 9]],
+    firstAppearance: 0
+  },
+  {
+    draw: largeBulb,
+    name: { en: 'Large bulbs', fr: 'Grosses ampoules', ja: '大きな電球' },
+    positions: [[-26, 103, .16], [66, 156, -.21], [-98, 231, .21], [129, 286, -.18], [-113, 341, .2], [120, 381, -.15]],
+    motion: { swing: .11, rise: 4, size: .12, sparks: '#f7c4b0', radius: 25 }
+  },
+  {
+    draw: bauble,
+    name: { en: 'Colorful ornaments', fr: 'Boules multicolores', ja: 'カラフルなオーナメント' },
+    positions: [[-16, 79], [35, 136], [-46, 158], [70, 207], [-77, 214], [22, 226], [-96, 293],
+      [52, 283], [115, 306], [-145, 351], [-30, 362], [73, 374], [144, 350]],
+    motion: { swing: .1, rise: 5, size: .22, sparks: '#ffe1a7', radius: 28 }
+  },
+  {
+    draw: icicle,
+    name: { en: 'Glowing icicles', fr: 'Glaçons lumineux', ja: '光るつらら' },
+    positions: [[-52, 122, .12], [88, 181, -.11], [-119, 248, .1], [148, 314, -.14], [-183, 376, .08], [184, 374, -.1]],
+    motion: { swing: .04, rise: 10, size: .1, sparks: '#c6f7ff', radius: 26 }
+  },
+  {
+    draw: candyCane,
+    name: { en: 'Candy canes', fr: 'Cannes de bonbon', ja: 'キャンディケイン' },
+    positions: [[17, 91, .28], [-54, 183, -.3], [50, 237, .25], [-62, 294, .35], [87, 337, -.25], [-116, 363, -.28]],
+    motion: { swing: .36, rise: 6, size: .1, sparks: '#ffdbdc', radius: 25 }
+  },
+  {
+    draw: lantern,
+    name: { en: 'Little lanterns', fr: 'Petites lanternes', ja: '小さなランタン' },
+    positions: [[-31, 195], [31, 301], [-59, 325], [115, 355]],
+    motion: { swing: .21, rise: 5, size: .09, sparks: '#ffd384', radius: 27 }
+  },
+  {
+    draw: snowflake,
+    name: { en: 'Snowflakes', fr: 'Flocons', ja: '雪の結晶' },
+    positions: [[-5, 137], [9, 186], [-87, 258], [83, 262], [-11, 287], [-76, 345], [36, 361], [158, 374]],
+    motion: { swing: .19, rise: 18, size: .15, sparks: '#c3edff', radius: 27 }
+  },
+  {
+    draw: bow,
+    name: { en: 'Ribbons', fr: 'Rubans', ja: 'リボン' },
+    positions: [[3, 57], [-27, 132], [44, 179], [-44, 236], [1, 268], [-121, 323], [124, 327], [-3, 379]],
+    motion: { swing: .15, rise: 4, size: .24, sparks: '#ffc0d5', radius: 24 }
+  },
+  {
+    draw: star,
+    name: { en: 'Star', fr: 'Étoile', ja: '星' },
+    positions: [[0, -14]],
+    firstAppearance: .17,
+    motion: { swing: .06, rise: 8, size: .2, sparks: '#fff0b4', radius: 47 }
+  }
 ];
+
+const piecesByGroup = decorationGroups.map((group, groupIndex) =>
+  group.positions.map((position, index) => ({ group, groupIndex, position, index })));
+const decorations = piecesByGroup.flat();
+const freePlayOrder = decorations.map(decoration => {
+  const { group, index } = decoration;
+  const count = group.positions.length;
+  return {
+    decoration,
+    order: (group.firstAppearance ?? .5 / count) + index / count
+  };
+}).sort((a, b) => a.order - b.order).map(entry => entry.decoration);
+
+function drawSparkles(ctx, x, y, progress, color, radius) {
+  ctx.save();
+  ctx.globalAlpha *= .83 * (1 - progress);
+  ctx.fillStyle = color;
+  for (let i = 0; i < 6; i++) {
+    const angle = i * Math.PI / 3 + progress * .35;
+    const distance = radius * (.62 + .9 * progress) * (i % 2 ? 1 : .72);
+    const px = x + Math.cos(angle) * distance;
+    const py = y + Math.sin(angle) * distance;
+    const size = (i % 3 + 2.5) * (1 - .35 * progress);
+    ctx.beginPath();
+    ctx.moveTo(px, py - size);
+    ctx.quadraticCurveTo(px + size * .14, py - size * .14, px + size, py);
+    ctx.quadraticCurveTo(px + size * .14, py + size * .14, px, py + size);
+    ctx.quadraticCurveTo(px - size * .14, py + size * .14, px - size, py);
+    ctx.quadraticCurveTo(px - size * .14, py - size * .14, px, py - size);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawDecoration(ctx, { group, position, index }, progress, opacity, individualReveal) {
+  ctx.save();
+  ctx.globalAlpha = opacity;
+  if (progress < 1 && group.motion) {
+    const { swing, rise, size, sparks, radius } = group.motion;
+    const [x, y] = position;
+    const settling = (1 - progress) ** 2;
+    if (individualReveal) drawSparkles(ctx, x, y, progress, sparks, radius);
+    ctx.translate(x, y - rise * settling);
+    ctx.rotate(swing * settling * Math.cos(progress * Math.PI * 3));
+    const scale = 1 - size * settling + size * .5 * Math.sin(Math.PI * progress);
+    ctx.scale(scale, scale);
+    ctx.translate(-x, -y);
+  }
+  group.draw(ctx, position, index, progress);
+  ctx.restore();
+}
+
+const revealDuration = 2500;
+const fadeDuration = 900;
 
 export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } = {}) {
   const ctx = canvas.getContext('2d');
   const backdrop = document.createElement('canvas');
   const backdropCtx = backdrop.getContext('2d');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-  const revealTimes = [];
-  let highlighted = -1;
+  const visible = new Map();
+  let nextDecoration = 0;
   let frameId = 0;
+  let timeoutId;
+  let lastPaint = -Infinity;
   let treeTransform;
-  if (fullyLit) revealTimes.push(...decorationGroups.map(() => -Infinity));
+
+  if (fullyLit) {
+    for (const decoration of decorations) {
+      visible.set(decoration, { revealedAt: -Infinity, fadeAt: Infinity, initialOpacity: 1 });
+    }
+  }
 
   function paint(now) {
     frameId = 0;
     if (!treeTransform) return;
+    lastPaint = now;
 
+    const animate = !reducedMotion.matches;
+    const fadeLength = animate ? fadeDuration : 0;
     ctx.drawImage(backdrop, 0, 0);
     ctx.save();
     ctx.setTransform(...treeTransform);
-    let animating = false;
-    for (const [index, revealedAt] of revealTimes.entries()) {
-      const progress = reducedMotion.matches ? 1 : Math.max(0, Math.min(1, (now - revealedAt) / 220));
-      animating ||= progress < 1;
-      ctx.globalAlpha = .55 + .45 * (1 - (1 - progress) ** 2);
-      decorationGroups[index].draw(ctx, highlighted === index ? 1 : 0);
+    let needsFrame = false;
+    let nextFadeAt = Infinity;
+    for (const decoration of decorations) {
+      const appearance = visible.get(decoration);
+      if (!appearance) continue;
+
+      const { revealedAt, fadeAt, initialOpacity } = appearance;
+      if (now >= fadeAt + fadeLength) {
+        visible.delete(decoration);
+        continue;
+      }
+      const progress = animate ? Math.max(0, Math.min(1, (now - revealedAt) / revealDuration)) : 1;
+      const revealOpacity = initialOpacity + (1 - initialOpacity) * Math.min(1, progress * 4);
+      const fadeOpacity = now < fadeAt ? 1 : 1 - (now - fadeAt) / fadeLength;
+      drawDecoration(ctx, decoration, progress, revealOpacity * fadeOpacity, Number.isFinite(fadeAt));
+      needsFrame ||= progress < 1 || now >= fadeAt;
+      nextFadeAt = Math.min(nextFadeAt, fadeAt);
     }
     ctx.restore();
-    if (animating) frameId = requestAnimationFrame(paint);
+    if (needsFrame) frameId = requestAnimationFrame(animateFrame);
+    else if (Number.isFinite(nextFadeAt)) timeoutId = setTimeout(redraw, Math.max(1, nextFadeAt - now));
+  }
+
+  function animateFrame(now) {
+    if (now - lastPaint >= 30) paint(now);
+    else frameId = requestAnimationFrame(animateFrame);
   }
 
   function redraw() {
+    clearTimeout(timeoutId);
     cancelAnimationFrame(frameId);
     paint(performance.now());
   }
 
+  function reveal(pieces, now, duration) {
+    for (const piece of pieces) {
+      const stillLit = now < (visible.get(piece)?.fadeAt ?? 0);
+      visible.set(piece, { revealedAt: now, fadeAt: now + duration, initialOpacity: stillLit ? 1 : .8 });
+    }
+    redraw();
+  }
+
   const observer = new ResizeObserver(([entry]) => {
     const { width, height } = entry.contentRect;
-    if (!width || !height) return;
+    if (!width || !height) {
+      treeTransform = undefined;
+      redraw();
+      return;
+    }
 
     const ratio = Math.min(devicePixelRatio, 2, 2640 / width, 1800 / height);
     canvas.width = backdrop.width = Math.round(width * ratio);
@@ -396,21 +609,21 @@ export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } =
     redraw();
   });
   observer.observe(canvas);
+  reducedMotion.addEventListener('change', redraw);
 
   return {
-    lightNext() {
-      const index = revealTimes.length;
-      revealTimes.push(performance.now());
-      redraw();
-      return index;
+    lightDecoration(now, duration) {
+      const decoration = freePlayOrder[nextDecoration];
+      nextDecoration = (nextDecoration + 1) % freePlayOrder.length;
+      reveal([decoration], now, duration);
+      return decoration.groupIndex;
     },
-    highlight(index) {
-      highlighted = index;
-      redraw();
+    lightGroup(index, now) {
+      reveal(piecesByGroup[index], now, Infinity);
     },
     reset() {
-      revealTimes.length = 0;
-      highlighted = -1;
+      visible.clear();
+      nextDecoration = 0;
       redraw();
     }
   };
