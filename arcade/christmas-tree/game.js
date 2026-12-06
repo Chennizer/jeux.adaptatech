@@ -1,4 +1,6 @@
+import { createGameAudio } from './audio.js';
 import { createTreeScene, decorationGroups } from './scene.js';
+import { createSkyAnimation } from './sky.js';
 
 const copy = {
   en: {
@@ -46,7 +48,7 @@ const timeLimit = document.getElementById('time-limit');
 const game = document.getElementById('game-screen');
 const sceneButton = document.getElementById('scene-activate');
 const menuButton = document.getElementById('menu-button');
-const playHint = document.getElementById('play-hint');
+const soundButton = document.getElementById('sound-button');
 const decorationStatus = document.getElementById('decoration-status');
 const challengeHud = document.getElementById('challenge-hud');
 const stagePresses = document.getElementById('stage-presses');
@@ -60,8 +62,10 @@ const resultsSummary = document.getElementById('results-summary');
 const resultsBest = document.getElementById('results-best');
 const replayButton = document.getElementById('replay-button');
 
-createTreeScene(document.getElementById('menu-scene'), true);
-const tree = createTreeScene(document.getElementById('play-scene'));
+createTreeScene(document.getElementById('menu-scene'), { fullyLit: true });
+const tree = createTreeScene(document.getElementById('play-scene'), { skyClearance: .16 });
+const sky = createSkyAnimation(document.getElementById('sky-animation'));
+const audio = createGameAudio(document.getElementById('tree-music'));
 
 let screen = 'menu';
 let mode = 'free';
@@ -144,8 +148,34 @@ function updateScore() {
   score.textContent = points();
 }
 
+async function enterFullscreen() {
+  if (document.fullscreenElement || document.webkitFullscreenElement) return;
+  try {
+    if (game.requestFullscreen) await game.requestFullscreen({ navigationUI: 'hide' });
+    else game.webkitRequestFullscreen?.();
+  } catch {
+    // The scene already fills the viewport when fullscreen is unavailable.
+  }
+}
+
+async function leaveFullscreen() {
+  try {
+    if (document.fullscreenElement === game) await document.exitFullscreen();
+    else if (document.webkitFullscreenElement === game) document.webkitExitFullscreen?.();
+  } catch {
+    // The browser may already be leaving fullscreen.
+  }
+}
+
+function restoreMenuAfterFullscreen() {
+  if (screen !== 'menu') return;
+  leaveFullscreen();
+  startButton.focus();
+}
+
 function startGame() {
   const timed = mode === 'timed';
+  const enteringGame = screen === 'menu';
   clearInterval(clockId);
   clearTimeout(replayId);
   attempt = {
@@ -162,7 +192,6 @@ function startGame() {
   menu.hidden = true;
   results.hidden = true;
   game.hidden = false;
-  playHint.hidden = false;
   sceneButton.hidden = false;
   challengeHud.hidden = !timed;
   decorationStatus.textContent = '';
@@ -173,12 +202,20 @@ function startGame() {
     updateClock();
   }
   sceneButton.focus({ preventScroll: true });
+  audio.play();
+  if (enteringGame) {
+    sky.start();
+    enterFullscreen();
+  }
 }
 
 function showMenu() {
   clearInterval(clockId);
   clearTimeout(replayId);
   screen = 'menu';
+  audio.stop();
+  sky.stop();
+  leaveFullscreen();
   game.hidden = true;
   menu.hidden = false;
   startButton.focus();
@@ -222,7 +259,12 @@ function finishRun(complete, now) {
 
 function activateScene() {
   if (screen !== 'play') return;
-  playHint.hidden = true;
+  const now = performance.now();
+  if (mode === 'timed' && attempt.deadline !== null && now >= attempt.deadline) {
+    finishRun(false);
+    return;
+  }
+  audio.ding();
 
   if (mode === 'free') {
     const index = attempt.totalPresses % decorationGroups.length;
@@ -238,11 +280,6 @@ function activateScene() {
     return;
   }
 
-  const now = performance.now();
-  if (attempt.deadline !== null && now >= attempt.deadline) {
-    finishRun(false);
-    return;
-  }
   if (attempt.startedAt === null) {
     attempt.startedAt = now;
     attempt.deadline = now + attempt.seconds * 1000;
@@ -276,7 +313,13 @@ for (const button of modeButtons) {
 document.getElementById('language-toggle').addEventListener('click', () => toggleLanguage());
 sceneButton.addEventListener('click', activateScene);
 menuButton.addEventListener('click', showMenu);
+soundButton.addEventListener('click', () => {
+  soundButton.setAttribute('aria-pressed', String(audio.toggle()));
+  if (screen === 'play') sceneButton.focus({ preventScroll: true });
+});
 replayButton.addEventListener('click', startGame);
+document.addEventListener('fullscreenchange', restoreMenuAfterFullscreen);
+document.addEventListener('webkitfullscreenchange', restoreMenuAfterFullscreen);
 
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && screen !== 'menu') {

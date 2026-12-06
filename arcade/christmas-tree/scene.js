@@ -180,8 +180,13 @@ function evergreen(ctx) {
 }
 
 function lights(ctx, emphasis) {
-  const strands = [[105, 40, -5, 18], [172, 72, 14, 21], [246, 107, -14, 23], [317, 146, 11, 27], [366, 169, -9, 27]];
-  for (const [y, width, tilt, dip] of strands) {
+  const strands = [[67, 22, 2, 9], [106, 42, -5, 18], [172, 76, 14, 21],
+    [246, 112, -14, 26], [317, 150, 11, 27], [366, 172, -9, 27]];
+  const bulbs = [
+    ['#ffe78a', '#ffc34aab'], ['#ff9da8', '#fa467aab'], ['#a4eeff', '#36c7faab'],
+    ['#c6ffc0', '#62e580ab'], ['#e3bbff', '#b588ffb0'], ['#ffca9a', '#ff8d55ab']
+  ];
+  for (const [strand, [y, width, tilt, dip]] of strands.entries()) {
     ctx.beginPath();
     ctx.moveTo(-width, y);
     ctx.quadraticCurveTo(0, y + dip * 2, width, y + tilt);
@@ -189,14 +194,15 @@ function lights(ctx, emphasis) {
     ctx.strokeStyle = '#cfc08d82';
     ctx.stroke();
 
-    const bulbs = Math.round(width / 11);
-    for (let i = 0; i <= bulbs; i++) {
-      const t = i / bulbs;
+    const bulbIntervals = Math.round(width / 6.5);
+    for (let i = 0; i <= bulbIntervals; i++) {
+      const t = i / bulbIntervals;
       const x = (2 * t - 1) * width;
       const bulbY = y + 4 * (1 - t) * t * dip + t * t * tilt;
-      glow(ctx, x, bulbY, 13 + 8 * emphasis, '#ffbc5796');
-      disc(ctx, x, bulbY, 3.4 + emphasis, '#fff0b3');
-      disc(ctx, x - .5, bulbY - .7, 1.55, '#fffef4');
+      const [light, halo] = bulbs[(i + 2 * strand) % bulbs.length];
+      glow(ctx, x, bulbY, 16 + 8 * emphasis, halo);
+      disc(ctx, x, bulbY, 3.9 + emphasis, light);
+      disc(ctx, x - .5, bulbY - .7, 1.55, '#fffef2');
     }
   }
 }
@@ -204,17 +210,24 @@ function lights(ctx, emphasis) {
 function baubles(ctx, emphasis) {
   const positions = [[-16, 79], [35, 136], [-46, 158], [70, 207], [-77, 214], [22, 226],
     [-96, 293], [52, 283], [115, 306], [-145, 351], [-30, 362], [73, 374], [144, 350]];
-  for (const [x, y] of positions) {
-    glow(ctx, x, y, 20 + 9 * emphasis, '#f680666b');
-    const red = ctx.createRadialGradient(x - 4, y - 5, 1, x + 1, y + 3, 15);
-    red.addColorStop(0, '#ffd0b4');
-    red.addColorStop(.27, '#f4806c');
-    red.addColorStop(.64, '#c84945');
-    red.addColorStop(1, '#7a2a38');
+  const colors = [
+    ['#ffe0cd', '#f98274', '#ce4346', '#70263c', '#f680667f'],
+    ['#f6f8ff', '#a9ccff', '#4f91dc', '#2d427b', '#7eb7ff7f'],
+    ['#fffae2', '#ffe29a', '#e4a54c', '#93663a', '#ffd77c87'],
+    ['#fde6ff', '#d8a9fa', '#a060b9', '#623676', '#e4a2ff80']
+  ];
+  for (const [index, [x, y]] of positions.entries()) {
+    const [shine, light, color, shade, halo] = colors[index % colors.length];
+    glow(ctx, x, y, 23 + 9 * emphasis, halo);
+    const glass = ctx.createRadialGradient(x - 4, y - 5, 1, x + 1, y + 3, 15);
+    glass.addColorStop(0, shine);
+    glass.addColorStop(.27, light);
+    glass.addColorStop(.64, color);
+    glass.addColorStop(1, shade);
     ctx.fillStyle = '#f5d99d';
     ctx.fillRect(x - 3, y - 14, 6, 4);
-    disc(ctx, x, y, 11.7, red);
-    disc(ctx, x - 4, y - 5, 2.1, '#ffe5caca');
+    disc(ctx, x, y, 12.3, glass);
+    disc(ctx, x - 4, y - 5, 2.1, '#fff8e0d8');
   }
 }
 
@@ -322,14 +335,14 @@ function star(ctx, emphasis) {
 
 export const decorationGroups = [
   { draw: lights, name: { en: 'Fairy lights', fr: 'Guirlandes lumineuses', ja: '電飾' } },
-  { draw: baubles, name: { en: 'Red ornaments', fr: 'Boules rouges', ja: '赤いオーナメント' } },
+  { draw: baubles, name: { en: 'Colorful ornaments', fr: 'Boules multicolores', ja: 'カラフルなオーナメント' } },
   { draw: candyCanes, name: { en: 'Candy canes', fr: 'Cannes de bonbon', ja: 'キャンディケイン' } },
   { draw: snowflakes, name: { en: 'Snowflakes', fr: 'Flocons', ja: '雪の結晶' } },
   { draw: bows, name: { en: 'Ribbons', fr: 'Rubans', ja: 'リボン' } },
   { draw: star, name: { en: 'Star', fr: 'Étoile', ja: '星' } }
 ];
 
-export function createTreeScene(canvas, fullyLit = false) {
+export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } = {}) {
   const ctx = canvas.getContext('2d');
   const backdrop = document.createElement('canvas');
   const backdropCtx = backdrop.getContext('2d');
@@ -371,7 +384,7 @@ export function createTreeScene(canvas, fullyLit = false) {
     canvas.width = backdrop.width = Math.round(width * ratio);
     canvas.height = backdrop.height = Math.round(height * ratio);
     const ground = height * (width / height < .8 ? .79 : .863);
-    const scale = Math.min(width / 472, height / 565);
+    const scale = Math.min(width / 472, height / 565, (ground - height * skyClearance) / 473);
     const treeX = width / 2;
     const treeY = ground - scale * 430;
     treeTransform = [scale * ratio, 0, 0, scale * ratio, treeX * ratio, treeY * ratio];
