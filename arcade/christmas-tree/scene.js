@@ -401,77 +401,58 @@ function star(ctx, [, y], _index, progress) {
   ctx.stroke();
 }
 
-export const decorationGroups = [
+const decorationGroups = [
   {
     draw: garland,
-    name: { en: 'Fairy lights', fr: 'Guirlandes lumineuses', ja: '電飾' },
     positions: [[0, 246, 112, -14, 26], [0, 106, 42, -5, 18], [0, 366, 172, -9, 27],
-      [0, 172, 76, 14, 21], [0, 317, 150, 11, 27], [0, 67, 22, 2, 9]],
-    firstAppearance: 0
+      [0, 172, 76, 14, 21], [0, 317, 150, 11, 27], [0, 67, 22, 2, 9]]
   },
   {
     draw: largeBulb,
-    name: { en: 'Large bulbs', fr: 'Grosses ampoules', ja: '大きな電球' },
     positions: [[-26, 103, .16], [66, 156, -.21], [-98, 231, .21], [129, 286, -.18], [-113, 341, .2], [120, 381, -.15]],
     motion: { swing: .11, rise: 4, size: .12, sparks: '#f7c4b0', radius: 25 }
   },
   {
     draw: bauble,
-    name: { en: 'Colorful ornaments', fr: 'Boules multicolores', ja: 'カラフルなオーナメント' },
     positions: [[-16, 79], [35, 136], [-46, 158], [70, 207], [-77, 214], [22, 226], [-96, 293],
       [52, 283], [115, 306], [-145, 351], [-30, 362], [73, 374], [144, 350]],
     motion: { swing: .1, rise: 5, size: .22, sparks: '#ffe1a7', radius: 28 }
   },
   {
     draw: icicle,
-    name: { en: 'Glowing icicles', fr: 'Glaçons lumineux', ja: '光るつらら' },
     positions: [[-52, 122, .12], [88, 181, -.11], [-119, 248, .1], [148, 314, -.14], [-183, 376, .08], [184, 374, -.1]],
     motion: { swing: .04, rise: 10, size: .1, sparks: '#c6f7ff', radius: 26 }
   },
   {
     draw: candyCane,
-    name: { en: 'Candy canes', fr: 'Cannes de bonbon', ja: 'キャンディケイン' },
     positions: [[17, 91, .28], [-54, 183, -.3], [50, 237, .25], [-62, 294, .35], [87, 337, -.25], [-116, 363, -.28]],
     motion: { swing: .36, rise: 6, size: .1, sparks: '#ffdbdc', radius: 25 }
   },
   {
     draw: lantern,
-    name: { en: 'Little lanterns', fr: 'Petites lanternes', ja: '小さなランタン' },
     positions: [[-31, 195], [31, 301], [-59, 325], [115, 355]],
     motion: { swing: .21, rise: 5, size: .09, sparks: '#ffd384', radius: 27 }
   },
   {
     draw: snowflake,
-    name: { en: 'Snowflakes', fr: 'Flocons', ja: '雪の結晶' },
     positions: [[-5, 137], [9, 186], [-87, 258], [83, 262], [-11, 287], [-76, 345], [36, 361], [158, 374]],
     motion: { swing: .19, rise: 18, size: .15, sparks: '#c3edff', radius: 27 }
   },
   {
     draw: bow,
-    name: { en: 'Ribbons', fr: 'Rubans', ja: 'リボン' },
     positions: [[3, 57], [-27, 132], [44, 179], [-44, 236], [1, 268], [-121, 323], [124, 327], [-3, 379]],
     motion: { swing: .15, rise: 4, size: .24, sparks: '#ffc0d5', radius: 24 }
   },
   {
     draw: star,
-    name: { en: 'Star', fr: 'Étoile', ja: '星' },
     positions: [[0, -14]],
-    firstAppearance: .17,
     motion: { swing: .06, rise: 8, size: .2, sparks: '#fff0b4', radius: 47 }
   }
 ];
 
-const piecesByGroup = decorationGroups.map((group, groupIndex) =>
-  group.positions.map((position, index) => ({ group, groupIndex, position, index })));
-const decorations = piecesByGroup.flat();
-const freePlayOrder = decorations.map(decoration => {
-  const { group, index } = decoration;
-  const count = group.positions.length;
-  return {
-    decoration,
-    order: (group.firstAppearance ?? .5 / count) + index / count
-  };
-}).sort((a, b) => a.order - b.order).map(entry => entry.decoration);
+const decorations = decorationGroups.flatMap(group =>
+  group.positions.map((position, index) => ({ group, position, index })));
+const lightingOrder = [...decorations].sort((a, b) => b.position[1] - a.position[1]);
 
 function drawSparkles(ctx, x, y, progress, color, radius) {
   ctx.save();
@@ -494,14 +475,15 @@ function drawSparkles(ctx, x, y, progress, color, radius) {
   ctx.restore();
 }
 
-function drawDecoration(ctx, { group, position, index }, progress, opacity, individualReveal) {
+function drawDecoration(ctx, { group, position, index }, progress, opacity, withSparkles, highlight) {
   ctx.save();
   ctx.globalAlpha = opacity;
+  const [x, y] = position;
+  if (highlight) glow(ctx, x, y, group.motion?.radius ?? 38, '#ffefac80');
   if (progress < 1 && group.motion) {
     const { swing, rise, size, sparks, radius } = group.motion;
-    const [x, y] = position;
     const settling = (1 - progress) ** 2;
-    if (individualReveal) drawSparkles(ctx, x, y, progress, sparks, radius);
+    if (withSparkles) drawSparkles(ctx, x, y, progress, sparks, radius);
     ctx.translate(x, y - rise * settling);
     ctx.rotate(swing * settling * Math.cos(progress * Math.PI * 3));
     const scale = 1 - size * settling + size * .5 * Math.sin(Math.PI * progress);
@@ -521,7 +503,7 @@ export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } =
   const backdropCtx = backdrop.getContext('2d');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const visible = new Map();
-  let nextDecoration = 0;
+  let highlighted = new Set();
   let frameId = 0;
   let timeoutId;
   let lastPaint = -Infinity;
@@ -557,7 +539,8 @@ export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } =
       const progress = animate ? Math.max(0, Math.min(1, (now - revealedAt) / revealDuration)) : 1;
       const revealOpacity = initialOpacity + (1 - initialOpacity) * Math.min(1, progress * 4);
       const fadeOpacity = now < fadeAt ? 1 : 1 - (now - fadeAt) / fadeLength;
-      drawDecoration(ctx, decoration, progress, revealOpacity * fadeOpacity, Number.isFinite(fadeAt));
+      drawDecoration(ctx, decoration, progress, revealOpacity * fadeOpacity,
+        Number.isFinite(fadeAt), !animate && highlighted.has(decoration));
       needsFrame ||= progress < 1 || now >= fadeAt;
       nextFadeAt = Math.min(nextFadeAt, fadeAt);
     }
@@ -575,14 +558,6 @@ export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } =
     clearTimeout(timeoutId);
     cancelAnimationFrame(frameId);
     paint(performance.now());
-  }
-
-  function reveal(pieces, now, duration) {
-    for (const piece of pieces) {
-      const stillLit = now < (visible.get(piece)?.fadeAt ?? 0);
-      visible.set(piece, { revealedAt: now, fadeAt: now + duration, initialOpacity: stillLit ? 1 : .8 });
-    }
-    redraw();
   }
 
   const observer = new ResizeObserver(([entry]) => {
@@ -612,18 +587,23 @@ export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } =
   reducedMotion.addEventListener('change', redraw);
 
   return {
-    lightDecoration(now, duration) {
-      const decoration = freePlayOrder[nextDecoration];
-      nextDecoration = (nextDecoration + 1) % freePlayOrder.length;
-      reveal([decoration], now, duration);
-      return decoration.groupIndex;
-    },
-    lightGroup(index, now) {
-      reveal(piecesByGroup[index], now, Infinity);
+    lightSection(section, count, now, duration) {
+      const first = Math.floor(section * lightingOrder.length / count);
+      const end = Math.floor((section + 1) * lightingOrder.length / count);
+      highlighted = new Set(lightingOrder.slice(first, end));
+      for (const decoration of highlighted) {
+        const stillLit = now < (visible.get(decoration)?.fadeAt ?? 0);
+        visible.set(decoration, {
+          revealedAt: now,
+          fadeAt: now + duration,
+          initialOpacity: stillLit ? 1 : .8
+        });
+      }
+      redraw();
     },
     reset() {
       visible.clear();
-      nextDecoration = 0;
+      highlighted.clear();
       redraw();
     }
   };
