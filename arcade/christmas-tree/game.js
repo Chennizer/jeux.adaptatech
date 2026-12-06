@@ -55,7 +55,7 @@ const copy = {
 
 const playModes = {
   free: { sections: decorationCount, fadeSeconds: 30, seconds: 0 },
-  easy: { sections: 5, fadeSeconds: 0, seconds: 0 },
+  easy: { sections: 5, fadeSeconds: Infinity, seconds: 0 },
   medium: { sections: 10, fadeSeconds: 12, seconds: 0 },
   hard: { sections: 20, fadeSeconds: 12, seconds: 30 }
 };
@@ -64,9 +64,7 @@ const resultsDuration = 5000;
 const menu = document.getElementById('control-panel');
 const form = document.getElementById('game-menu');
 const startButton = document.getElementById('control-panel-start-button');
-const modeSettings = document.getElementById('mode-settings');
-const fadeSettings = document.getElementById('fade-settings');
-const decorationTime = document.getElementById('decoration-time');
+const challengeSettings = document.getElementById('challenge-settings');
 const modeDescription = document.getElementById('mode-description');
 const game = document.getElementById('game-screen');
 const sceneButton = document.getElementById('scene-activate');
@@ -98,17 +96,16 @@ function language() {
   return Object.hasOwn(copy, lang) ? lang : 'en';
 }
 
+function selectedMode() {
+  return form.elements.playMode.value === 'challenge' ? form.elements.difficulty.value : 'free';
+}
+
 function updateModeSettings() {
-  const mode = form.elements.playMode.value;
-  const { sections, fadeSeconds, seconds } = playModes[mode];
+  const mode = selectedMode();
+  const { sections, seconds } = playModes[mode];
+  challengeSettings.hidden = mode === 'free';
+  challengeSettings.disabled = mode === 'free';
   modeDescription.textContent = copy[language()].modes[mode](sections, seconds);
-  fadeSettings.hidden = fadeSeconds === 0;
-  fadeSettings.disabled = fadeSeconds === 0;
-  if (fadeSeconds) {
-    const customValue = decorationTime.value !== decorationTime.defaultValue ? decorationTime.value : null;
-    decorationTime.defaultValue = String(fadeSeconds);
-    decorationTime.value = customValue ?? decorationTime.defaultValue;
-  }
 }
 
 function formatTime(tenths) {
@@ -190,7 +187,7 @@ function handleFullscreenChange() {
 
 function startGame() {
   const enteringGame = screen === 'menu';
-  const mode = form.elements.playMode.value;
+  const mode = selectedMode();
   const { sections, fadeSeconds, seconds } = playModes[mode];
   clearInterval(clockId);
   clearTimeout(phaseTimeoutId);
@@ -198,7 +195,7 @@ function startGame() {
     sections,
     seconds,
     individual: mode === 'free',
-    decorationDuration: fadeSeconds ? decorationTime.valueAsNumber * 1000 : Infinity,
+    decorationDuration: fadeSeconds * 1000,
     startedAt: null,
     deadline: null,
     presses: 0
@@ -312,7 +309,7 @@ form.addEventListener('submit', event => {
   startGame();
 });
 document.addEventListener('DOMContentLoaded', updateModeSettings);
-modeSettings.addEventListener('change', updateModeSettings);
+form.addEventListener('change', updateModeSettings);
 document.getElementById('language-toggle').addEventListener('click', () => {
   toggleLanguage();
   updateModeSettings();
