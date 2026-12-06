@@ -1,80 +1,85 @@
 import { createGameAudio } from './audio.js';
-import { createTreeScene } from './scene.js';
+import { createTreeScene, decorationCount, finaleDuration } from './scene.js';
 import { createSkyAnimation } from './sky.js';
 
 const copy = {
   en: {
     time: value => `${value} s`,
-    lit: section => `Section ${section} lit up.`,
-    difficulty: {
+    lit: (step, individual) => `${individual ? 'Decoration' : 'Section'} ${step} lit up.`,
+    modes: {
+      free: () => 'Decorate the tree at your own pace. Each press reveals one decoration.',
       easy: presses => `Light the tree in ${presses} presses. The decorations stay lit.`,
       medium: presses => `Light the tree in ${presses} presses. The decorations gradually fade.`,
       hard: (presses, seconds) => `Light the tree in ${presses} presses within ${seconds} seconds. The decorations gradually fade.`
     },
     complete: 'Tree complete',
-    finished: 'Round complete',
+    finished: 'Time is up',
     summary: (presses, target) => `Presses ${presses} / ${target}`,
-    best: score => `Best score ${score}`,
-    newBest: score => `New best score ${score}`
+    best: time => `Best time ${time}`,
+    newBest: 'New record',
+    tiedBest: 'Personal best matched'
   },
   fr: {
     time: value => `${value} s`,
-    lit: section => `Section ${section} du sapin allumée.`,
-    difficulty: {
+    lit: (step, individual) => individual ? `Décoration ${step} allumée.` : `Section ${step} du sapin allumée.`,
+    modes: {
+      free: () => 'Décore le sapin à ton rythme. Chaque pression fait apparaître une décoration.',
       easy: presses => `Illumine le sapin en ${presses} pressions. Les décorations restent allumées.`,
       medium: presses => `Illumine le sapin en ${presses} pressions. Les décorations s’effacent doucement.`,
       hard: (presses, seconds) => `${presses} pressions en ${seconds} secondes pour illuminer le sapin. Les décorations s’effacent doucement.`
     },
     complete: 'Sapin décoré',
-    finished: 'Partie terminée',
+    finished: 'Temps écoulé',
     summary: (presses, target) => `${presses} / ${target} pressions`,
-    best: score => `Record ${score}`,
-    newBest: score => `Nouveau record ${score}`
+    best: time => `Meilleur temps ${time}`,
+    newBest: 'Nouveau record',
+    tiedBest: 'Record égalé'
   },
   ja: {
     time: value => `${value}秒`,
-    lit: section => `${section} 番目の飾りが光ったよ。`,
-    difficulty: {
+    lit: step => `${step} 番目の飾りが光ったよ。`,
+    modes: {
+      free: () => '自分のペースでツリーを飾ろう。押すたびに飾りが一つずつ出てくるよ。',
       easy: presses => `${presses} 回押すとツリー全体が光るよ。飾りは光ったままだよ。`,
       medium: presses => `${presses} 回押すとツリー全体が光るよ。飾りはゆっくり消えるよ。`,
       hard: (presses, seconds) => `${seconds} 秒以内に ${presses} 回押そう。飾りはゆっくり消えるよ。`
     },
     complete: 'ツリーのかざりつけ完了',
-    finished: 'ラウンド終了',
+    finished: '時間切れ',
     summary: (presses, target) => `押した回数 ${presses} / ${target}`,
-    best: score => `最高スコア ${score}`,
-    newBest: score => `最高スコア更新 ${score}`
+    best: time => `ベストタイム ${time}`,
+    newBest: 'ベストタイム更新',
+    tiedBest: 'ベストタイムと同じ'
   }
 };
 
-const difficulties = {
-  easy: { sections: 5, fades: false, seconds: 0 },
-  medium: { sections: 10, fades: true, seconds: 0 },
-  hard: { sections: 20, fades: true, seconds: 30 }
+const playModes = {
+  free: { sections: decorationCount, fadeSeconds: 30, seconds: 0 },
+  easy: { sections: 5, fadeSeconds: 0, seconds: 0 },
+  medium: { sections: 10, fadeSeconds: 12, seconds: 0 },
+  hard: { sections: 20, fadeSeconds: 12, seconds: 30 }
 };
 const bestStorageKey = 'adaptatech-christmas-tree-best:20-press-challenge';
+const resultsDuration = 5000;
 const menu = document.getElementById('control-panel');
 const form = document.getElementById('game-menu');
 const startButton = document.getElementById('control-panel-start-button');
-const difficultySettings = document.getElementById('difficulty-settings');
+const modeSettings = document.getElementById('mode-settings');
 const fadeSettings = document.getElementById('fade-settings');
 const decorationTime = document.getElementById('decoration-time');
-const difficultyDescription = document.getElementById('difficulty-description');
+const modeDescription = document.getElementById('mode-description');
 const game = document.getElementById('game-screen');
 const sceneButton = document.getElementById('scene-activate');
-const menuButton = document.getElementById('menu-button');
-const soundButton = document.getElementById('sound-button');
 const decorationStatus = document.getElementById('decoration-status');
 const challengeHud = document.getElementById('challenge-hud');
 const pressProgress = document.getElementById('press-progress');
 const remainingTime = document.getElementById('remaining-time');
 const timeMeter = document.getElementById('time-meter');
-const bestScore = document.getElementById('best-score');
+const bestTime = document.getElementById('best-time');
 const results = document.getElementById('round-results');
 const resultsTitle = document.getElementById('results-title');
 const resultsSummary = document.getElementById('results-summary');
 const resultsBest = document.getElementById('results-best');
-const replayButton = document.getElementById('replay-button');
 
 createTreeScene(document.getElementById('menu-scene'), { fullyLit: true });
 const tree = createTreeScene(document.getElementById('play-scene'), { skyClearance: .16 });
@@ -84,52 +89,61 @@ const audio = createGameAudio(document.getElementById('tree-music'));
 let screen = 'menu';
 let attempt;
 let clockId;
-let replayId;
-let sessionBest;
+let phaseTimeoutId;
+let sessionBestTime = Infinity;
+let gameWasFullscreen = false;
 
 function language() {
   const lang = document.documentElement.lang;
   return Object.hasOwn(copy, lang) ? lang : 'en';
 }
 
-function updateDifficultySettings() {
-  const difficulty = form.elements.difficulty.value;
-  const { sections, fades, seconds } = difficulties[difficulty];
-  difficultyDescription.textContent = copy[language()].difficulty[difficulty](sections, seconds);
-  fadeSettings.hidden = !fades;
-  fadeSettings.disabled = !fades;
+function updateModeSettings() {
+  const mode = form.elements.playMode.value;
+  const { sections, fadeSeconds, seconds } = playModes[mode];
+  modeDescription.textContent = copy[language()].modes[mode](sections, seconds);
+  fadeSettings.hidden = fadeSeconds === 0;
+  fadeSettings.disabled = fadeSeconds === 0;
+  if (fadeSeconds) {
+    const customValue = decorationTime.value !== decorationTime.defaultValue ? decorationTime.value : null;
+    decorationTime.defaultValue = String(fadeSeconds);
+    decorationTime.value = customValue ?? decorationTime.defaultValue;
+  }
 }
 
-function beatsRecord(result, best) {
-  return !best || result.points > best.points ||
-    (result.points === best.points && result.clearTime !== null &&
-      (best.clearTime === null || result.clearTime < best.clearTime));
+function formatTime(tenths) {
+  const lang = language();
+  const number = new Intl.NumberFormat(lang, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1
+  }).format(tenths / 10);
+  return copy[lang].time(number);
 }
 
-function readBest() {
+function readBestTime() {
   try {
     const saved = JSON.parse(localStorage.getItem(bestStorageKey));
-    if (Number.isInteger(saved?.points) && saved.points >= 0 && saved.points <= difficulties.hard.sections &&
-        (saved.clearTime === null || (Number.isInteger(saved.clearTime) && saved.clearTime >= 0)) &&
-        beatsRecord(saved, sessionBest)) {
-      return saved;
+    if (saved?.points === playModes.hard.sections && Number.isInteger(saved.clearTime) &&
+        saved.clearTime >= 0 && saved.clearTime <= playModes.hard.seconds * 10) {
+      return Math.min(saved.clearTime, sessionBestTime);
     }
   } catch {
     // The round still works if browser storage is blocked.
   }
-  return sessionBest;
+  return sessionBestTime;
 }
 
-function writeBest(best) {
-  sessionBest = best;
+function writeBestTime(clearTime) {
+  sessionBestTime = clearTime;
   try {
-    localStorage.setItem(bestStorageKey, JSON.stringify(best));
+    localStorage.setItem(bestStorageKey, JSON.stringify({ points: playModes.hard.sections, clearTime }));
   } catch {
     // Keep the record for the current page visit.
   }
 }
 
 function updateClock(at = performance.now()) {
+  if (screen !== 'play') return;
   const remaining = attempt.deadline === null
     ? attempt.seconds
     : Math.max(0, (attempt.deadline - at) / 1000);
@@ -162,21 +176,29 @@ async function leaveFullscreen() {
   }
 }
 
-function restoreMenuAfterFullscreen() {
-  if (screen !== 'menu') return;
-  leaveFullscreen();
-  startButton.focus();
+function handleFullscreenChange() {
+  const fullscreen = document.fullscreenElement || document.webkitFullscreenElement;
+  if (fullscreen === game) {
+    gameWasFullscreen = true;
+    if (screen === 'menu') leaveFullscreen();
+  } else if (gameWasFullscreen) {
+    gameWasFullscreen = false;
+    if (screen === 'menu') startButton.focus();
+    else showMenu();
+  }
 }
 
 function startGame() {
   const enteringGame = screen === 'menu';
-  const { sections, fades, seconds } = difficulties[form.elements.difficulty.value];
+  const mode = form.elements.playMode.value;
+  const { sections, fadeSeconds, seconds } = playModes[mode];
   clearInterval(clockId);
-  clearTimeout(replayId);
+  clearTimeout(phaseTimeoutId);
   attempt = {
     sections,
     seconds,
-    decorationDuration: fades ? decorationTime.valueAsNumber * 1000 : Infinity,
+    individual: mode === 'free',
+    decorationDuration: fadeSeconds ? decorationTime.valueAsNumber * 1000 : Infinity,
     startedAt: null,
     deadline: null,
     presses: 0
@@ -191,7 +213,8 @@ function startGame() {
   decorationStatus.textContent = '';
   if (seconds) {
     timeMeter.max = attempt.seconds;
-    bestScore.textContent = readBest()?.points ?? '—';
+    const record = readBestTime();
+    bestTime.textContent = Number.isFinite(record) ? formatTime(record) : '—';
     updatePressProgress();
     updateClock();
   }
@@ -205,7 +228,7 @@ function startGame() {
 
 function showMenu() {
   clearInterval(clockId);
-  clearTimeout(replayId);
+  clearTimeout(phaseTimeoutId);
   screen = 'menu';
   audio.stop();
   sky.stop();
@@ -216,34 +239,43 @@ function showMenu() {
   startButton.focus();
 }
 
+function showResults(clearTime, best, newBest = false) {
+  screen = 'results';
+  const complete = clearTime !== null;
+  const message = copy[language()];
+  resultsTitle.textContent = complete ? message.complete : message.finished;
+  resultsSummary.textContent = complete ? formatTime(clearTime) : message.summary(attempt.presses, attempt.sections);
+  resultsSummary.classList.toggle('elapsed', complete);
+  resultsBest.hidden = !Number.isFinite(best);
+  if (!resultsBest.hidden) {
+    if (newBest) resultsBest.textContent = message.newBest;
+    else if (clearTime === best) resultsBest.textContent = message.tiedBest;
+    else resultsBest.textContent = message.best(formatTime(best));
+  }
+
+  results.hidden = false;
+  resultsTitle.focus({ preventScroll: true });
+  phaseTimeoutId = setTimeout(startGame, resultsDuration);
+}
+
 function finishRun(complete, now) {
   clearInterval(clockId);
-  screen = 'results';
-  const clearTime = complete ? Math.round((now - attempt.startedAt) / 100) : null;
-  const result = { points: attempt.presses, clearTime };
-  const formerBest = readBest();
-  const newBest = beatsRecord(result, formerBest);
-  const best = newBest ? result : formerBest;
-  if (newBest) writeBest(result);
-
-  const lang = language();
-  const message = copy[lang];
-  const formatTime = tenths => message.time(new Intl.NumberFormat(lang, {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1
-  }).format(tenths / 10));
-  const summary = message.summary(attempt.presses, attempt.sections);
-  resultsTitle.textContent = complete ? message.complete : message.finished;
-  resultsSummary.textContent = complete ? `${summary} · ${formatTime(clearTime)}` : summary;
-  const bestMessage = newBest ? message.newBest(best.points) : message.best(best.points);
-  resultsBest.textContent = best.clearTime === null ? bestMessage : `${bestMessage} · ${formatTime(best.clearTime)}`;
-
   sceneButton.hidden = true;
   challengeHud.hidden = true;
-  results.hidden = false;
-  replayButton.disabled = true;
-  resultsTitle.focus({ preventScroll: true });
-  replayId = setTimeout(() => { replayButton.disabled = false; }, 1200);
+
+  const formerBest = readBestTime();
+  if (!complete) {
+    showResults(null, formerBest);
+    return;
+  }
+  const clearTime = Math.round((now - attempt.startedAt) / 100);
+  const newBest = clearTime < formerBest;
+  if (newBest) writeBestTime(clearTime);
+  const best = Math.min(clearTime, formerBest);
+
+  screen = 'finale';
+  tree.celebrate(now);
+  phaseTimeoutId = setTimeout(() => showResults(clearTime, best, newBest), finaleDuration);
 }
 
 function activateScene() {
@@ -258,7 +290,7 @@ function activateScene() {
   const section = attempt.presses % attempt.sections;
   tree.lightSection(section, attempt.sections, now, attempt.decorationDuration);
   attempt.presses++;
-  decorationStatus.textContent = copy[language()].lit(section + 1);
+  decorationStatus.textContent = copy[language()].lit(section + 1, attempt.individual);
   if (!attempt.seconds) return;
 
   if (attempt.startedAt === null) {
@@ -279,21 +311,15 @@ form.addEventListener('submit', event => {
   event.preventDefault();
   startGame();
 });
-document.addEventListener('DOMContentLoaded', updateDifficultySettings);
-difficultySettings.addEventListener('change', updateDifficultySettings);
+document.addEventListener('DOMContentLoaded', updateModeSettings);
+modeSettings.addEventListener('change', updateModeSettings);
 document.getElementById('language-toggle').addEventListener('click', () => {
   toggleLanguage();
-  updateDifficultySettings();
+  updateModeSettings();
 });
 sceneButton.addEventListener('click', activateScene);
-menuButton.addEventListener('click', showMenu);
-soundButton.addEventListener('click', () => {
-  soundButton.setAttribute('aria-pressed', String(audio.toggle()));
-  if (screen === 'play') sceneButton.focus({ preventScroll: true });
-});
-replayButton.addEventListener('click', startGame);
-document.addEventListener('fullscreenchange', restoreMenuAfterFullscreen);
-document.addEventListener('webkitfullscreenchange', restoreMenuAfterFullscreen);
+document.addEventListener('fullscreenchange', handleFullscreenChange);
+document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
 
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && screen !== 'menu') {
@@ -315,5 +341,4 @@ document.addEventListener('keydown', event => {
 
   if (screen === 'menu') form.requestSubmit();
   else if (screen === 'play') activateScene();
-  else if (!replayButton.disabled) startGame();
 });

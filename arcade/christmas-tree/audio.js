@@ -1,11 +1,9 @@
 export function createGameAudio(music) {
   const AudioContext = window.AudioContext || window.webkitAudioContext;
   let context;
-  let muted = false;
   music.volume = .32;
 
   function play() {
-    if (muted) return;
     if (music.paused) music.play().catch(() => {});
     if (!AudioContext) return;
 
@@ -23,14 +21,8 @@ export function createGameAudio(music) {
       music.pause();
       music.currentTime = 0;
     },
-    toggle() {
-      muted = !muted;
-      if (muted) music.pause();
-      else play();
-      return !muted;
-    },
     ding() {
-      if (muted || !context) return;
+      if (!context) return;
       if (context.state !== 'running') context.resume().catch(() => {});
 
       const start = context.currentTime;

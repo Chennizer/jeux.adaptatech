@@ -453,6 +453,10 @@ const decorationGroups = [
 const decorations = decorationGroups.flatMap(group =>
   group.positions.map((position, index) => ({ group, position, index })));
 const lightingOrder = [...decorations].sort((a, b) => b.position[1] - a.position[1]);
+// Give Free Play a clear first response in the middle of the tree.
+const [openingGarland] = decorations;
+const individualOrder = [openingGarland, ...lightingOrder.filter(decoration => decoration !== openingGarland)];
+export const decorationCount = decorations.length;
 
 function drawSparkles(ctx, x, y, progress, color, radius) {
   ctx.save();
@@ -494,8 +498,25 @@ function drawDecoration(ctx, { group, position, index }, progress, opacity, with
   ctx.restore();
 }
 
+function drawFinale(ctx, progress) {
+  ctx.save();
+  ctx.globalAlpha = .8 * Math.sin(Math.PI * progress);
+  glow(ctx, 0, -14, 95 + 44 * progress, '#ffd783ad');
+  ctx.translate(0, 418 - progress * 430);
+  ctx.scale(1.45, .36);
+  glow(ctx, 0, 0, 116, '#ffe2a5a3');
+  ctx.restore();
+
+  for (const [x, y, delay] of [[-134, 351, 0], [123, 316, .08], [-87, 232, .18],
+    [74, 159, .3], [-30, 84, .42], [0, -14, .49]]) {
+    const age = (progress - delay) * 1.9;
+    if (age >= 0 && age < 1) drawSparkles(ctx, x, y - 22 * age, age, '#fff0b5', 42);
+  }
+}
+
 const revealDuration = 2500;
 const fadeDuration = 900;
+export const finaleDuration = 3000;
 
 export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } = {}) {
   const ctx = canvas.getContext('2d');
@@ -504,6 +525,7 @@ export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } =
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const visible = new Map();
   let highlighted = new Set();
+  let finaleStartedAt = null;
   let frameId = 0;
   let timeoutId;
   let lastPaint = -Infinity;
@@ -543,6 +565,13 @@ export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } =
         Number.isFinite(fadeAt), !animate && highlighted.has(decoration));
       needsFrame ||= progress < 1 || now >= fadeAt;
       nextFadeAt = Math.min(nextFadeAt, fadeAt);
+    }
+    if (animate && finaleStartedAt !== null) {
+      const progress = Math.max(0, (now - finaleStartedAt) / finaleDuration);
+      if (progress < 1) {
+        drawFinale(ctx, progress);
+        needsFrame = true;
+      }
     }
     ctx.restore();
     if (needsFrame) frameId = requestAnimationFrame(animateFrame);
@@ -588,9 +617,10 @@ export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } =
 
   return {
     lightSection(section, count, now, duration) {
-      const first = Math.floor(section * lightingOrder.length / count);
-      const end = Math.floor((section + 1) * lightingOrder.length / count);
-      highlighted = new Set(lightingOrder.slice(first, end));
+      const order = count === decorationCount ? individualOrder : lightingOrder;
+      const first = Math.floor(section * decorationCount / count);
+      const end = Math.floor((section + 1) * decorationCount / count);
+      highlighted = new Set(order.slice(first, end));
       for (const decoration of highlighted) {
         const stillLit = now < (visible.get(decoration)?.fadeAt ?? 0);
         visible.set(decoration, {
@@ -601,7 +631,16 @@ export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } =
       }
       redraw();
     },
+    celebrate(now) {
+      finaleStartedAt = now;
+      highlighted.clear();
+      for (const decoration of decorations) {
+        visible.set(decoration, { revealedAt: -Infinity, fadeAt: Infinity, initialOpacity: 1 });
+      }
+      redraw();
+    },
     reset() {
+      finaleStartedAt = null;
       visible.clear();
       highlighted.clear();
       redraw();
