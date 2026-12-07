@@ -1,10 +1,42 @@
+// Pour modifier la playlist, remplacer, ajouter ou réordonner les fichiers ci-dessous.
+// Les chemins sont relatifs à arcade/christmas-tree/index.html.
+// La dernière piste est suivie de la première.
+const musicTracks = [
+  '../../songs/zenitude/v5calmmusic3.mp3',
+  '../../songs/zenitude/v5calmmusic1.mp3',
+  '../../songs/zenitude/v5calmmusic2.mp3'
+];
+
 export function createGameAudio(music) {
   const AudioContext = window.AudioContext || window.webkitAudioContext;
   let context;
+  let trackIndex = 0;
+  let failedTracks = 0;
+  let inGame = false;
   music.volume = .32;
+  if (musicTracks.length) music.src = musicTracks[trackIndex];
+
+  function nextTrack() {
+    trackIndex = (trackIndex + 1) % musicTracks.length;
+    music.src = musicTracks[trackIndex];
+    music.play().catch(() => {});
+  }
+
+  music.addEventListener('playing', () => { failedTracks = 0; });
+  music.addEventListener('ended', () => {
+    if (inGame && musicTracks.length) nextTrack();
+  });
+  music.addEventListener('error', () => {
+    if (inGame && ++failedTracks < musicTracks.length) nextTrack();
+  });
 
   function play() {
-    if (music.paused) music.play().catch(() => {});
+    if (!inGame) {
+      failedTracks = 0;
+      if (music.error && musicTracks.length) music.src = musicTracks[trackIndex];
+    }
+    inGame = true;
+    if (musicTracks.length && music.paused) music.play().catch(() => {});
     if (!AudioContext) return;
 
     try {
@@ -18,6 +50,7 @@ export function createGameAudio(music) {
   return {
     play,
     stop() {
+      inGame = false;
       music.pause();
       music.currentTime = 0;
     },

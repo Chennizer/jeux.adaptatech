@@ -1,121 +1,5 @@
-function seededRandom(seed) {
-  return () => {
-    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-}
-
-function disc(ctx, x, y, radius, fill) {
-  ctx.fillStyle = fill;
-  ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function glow(ctx, x, y, radius, color) {
-  const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
-  gradient.addColorStop(0, color);
-  gradient.addColorStop(1, 'transparent');
-  disc(ctx, x, y, radius, gradient);
-}
-
-function distantPine(ctx, x, bottom, height, width, color) {
-  const y = bottom - height;
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo(x, y);
-  ctx.lineTo(x + width * .54, y + height * .51);
-  ctx.lineTo(x + width * .28, y + height * .45);
-  ctx.lineTo(x + width * .79, y + height * .76);
-  ctx.lineTo(x + width * .49, y + height * .70);
-  ctx.lineTo(x + width, bottom);
-  ctx.lineTo(x - width, bottom);
-  ctx.lineTo(x - width * .49, y + height * .70);
-  ctx.lineTo(x - width * .79, y + height * .76);
-  ctx.lineTo(x - width * .28, y + height * .45);
-  ctx.lineTo(x - width * .54, y + height * .51);
-  ctx.closePath();
-  ctx.fill();
-}
-
-function winterLandscape(ctx, w, h, ground) {
-  const random = seededRandom(45);
-  const horizon = ground - h * .1;
-  const sky = ctx.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0, '#0a172e');
-  sky.addColorStop(.45, '#2a4963');
-  sky.addColorStop(.72, '#70929d');
-  sky.addColorStop(1, '#94adb6');
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, w, h);
-  glow(ctx, w * .25, horizon, Math.max(w, h) * .63, '#a9bdc35c');
-
-  for (let i = 0; i < 112; i++) {
-    const radius = .4 + random() * 1.05;
-    const x = random() * w;
-    const y = random() * horizon * .82;
-    disc(ctx, x, y, radius, i % 8 === 0 ? '#f9f0cf9c' : '#d4e8ec47');
-  }
-
-  const moonX = w * .205;
-  const moonY = h * .225;
-  const moonRadius = Math.max(10, Math.min(39, Math.min(w, h) * .05));
-  glow(ctx, moonX, moonY, moonRadius * 4.6, '#f6e8c64e');
-  const moon = ctx.createLinearGradient(moonX, moonY - moonRadius, moonX, moonY + moonRadius);
-  moon.addColorStop(0, '#fff5da');
-  moon.addColorStop(1, '#d8d5c4');
-  disc(ctx, moonX, moonY, moonRadius, moon);
-  disc(ctx, moonX - moonRadius * .31, moonY + moonRadius * .16, moonRadius * .23, '#9d9b991e');
-  disc(ctx, moonX + moonRadius * .36, moonY - moonRadius * .27, moonRadius * .12, '#9d9b9924');
-
-  ctx.fillStyle = '#66848e';
-  ctx.beginPath();
-  ctx.moveTo(0, horizon - h * .21);
-  ctx.bezierCurveTo(w * .22, horizon - h * .28, w * .38, horizon - h * .04, w * .58, horizon - h * .1);
-  ctx.bezierCurveTo(w * .78, horizon - h * .14, w * .9, horizon - h * .3, w, horizon - h * .22);
-  ctx.lineTo(w, h);
-  ctx.lineTo(0, h);
-  ctx.fill();
-
-  for (let layer = 0; layer < 2; layer++) {
-    const count = Math.max(20, Math.round(w / (layer ? 27 : 18)));
-    for (let i = 0; i <= count; i++) {
-      const progress = i / count;
-      const x = (progress + (random() - .5) / count) * w;
-      const edge = Math.abs(progress - .5) * 2;
-      const base = horizon + h * (.025 + layer * .065 + .06 * Math.sin(progress * Math.PI));
-      const height = h * (.065 + random() * .12 + .07 * edge + layer * .02);
-      distantPine(ctx, x, base, height, height * (.2 + random() * .12), layer ? '#365660' : '#51747f');
-    }
-  }
-
-  const snow = ctx.createLinearGradient(0, horizon, 0, h);
-  snow.addColorStop(0, '#a8c6ce');
-  snow.addColorStop(.5, '#d7e7e7');
-  snow.addColorStop(1, '#a1bfca');
-  ctx.fillStyle = snow;
-  ctx.beginPath();
-  ctx.moveTo(0, horizon + h * .022);
-  ctx.bezierCurveTo(w * .22, horizon - h * .065, w * .32, horizon + h * .17, w * .62, horizon + h * .052);
-  ctx.quadraticCurveTo(w * .86, horizon - h * .015, w, horizon + h * .025);
-  ctx.lineTo(w, h);
-  ctx.lineTo(0, h);
-  ctx.fill();
-
-  ctx.fillStyle = '#eef4f38a';
-  ctx.beginPath();
-  ctx.moveTo(0, ground + h * .06);
-  ctx.bezierCurveTo(w * .24, ground + h * .1, w * .61, ground - h * .037, w, ground + h * .075);
-  ctx.lineTo(w, h);
-  ctx.lineTo(0, h);
-  ctx.fill();
-
-  for (let i = 0; i < 54; i++) {
-    const x = random() * w;
-    const y = ground - h * .02 + random() * (h - ground + h * .02);
-    disc(ctx, x, y, .65 + random() * 1.3, '#fffef88e');
-  }
-}
+import { disc, glow, seededRandom } from './canvas-art.js';
+import { winterLandscape, winterScenes } from './scenery.js';
 
 function boughPath(ctx, x, top, w, h) {
   ctx.beginPath();
@@ -504,42 +388,47 @@ function drawDecoration(ctx, { group, position, index }, progress, opacity, with
 }
 
 const finaleRandom = seededRandom(83);
-const finaleSnow = Array.from({ length: 34 }, (_, index) => ({
+const finaleSnow = Array.from({ length: 34 }, () => ({
   x: (finaleRandom() * 2 - 1) * 226,
   y: 14 + finaleRandom() * 407,
   drift: (finaleRandom() * 2 - 1) * 22,
   wait: .14 + finaleRandom() * .39,
-  size: 1.15 + finaleRandom() * 1.65,
-  color: index % 3 ? '#ffebbb' : '#d3f5ff'
+  size: 1.15 + finaleRandom() * 1.65
+}));
+const starSparks = Array.from({ length: 32 }, (_, index) => ({
+  angle: Math.PI * 2 * index / 32 + finaleRandom() * .23,
+  radius: 55 + finaleRandom() * 121,
+  size: 2.1 + finaleRandom() * 3.2,
+  delay: finaleRandom() * .16
 }));
 
-function ribbonPoint(rise) {
+function ribbonPoint(rise, direction) {
   return [
-    Math.sin(rise * Math.PI * 5.15 + .55) * 162 * (1 - rise),
+    direction * Math.sin(rise * Math.PI * 5.15 + .55) * 162 * (1 - rise),
     402 - 416 * rise
   ];
 }
 
-function drawFinaleRibbon(ctx, progress) {
-  const rise = Math.min(1, progress / .71);
+function drawFinaleRibbon(ctx, progress, { direction, gold, pale, accent, glow: halo }) {
+  const rise = Math.min(1, progress / .56);
   const tail = Math.max(0, rise - .32);
-  const opacity = Math.min(1, progress / .08, (.96 - progress) / .25);
+  const opacity = Math.min(1, progress / .08, (.74 - progress) / .18);
   if (rise === tail || opacity <= 0) return;
 
   ctx.save();
-  const [tailX, tailY] = ribbonPoint(tail);
-  const [headX, headY] = ribbonPoint(rise);
-  const gold = ctx.createLinearGradient(0, tailY, 0, headY);
-  gold.addColorStop(0, '#ecb46b00');
-  gold.addColorStop(.58, '#ffd483c7');
-  gold.addColorStop(1, '#fff8d9');
-  ctx.strokeStyle = gold;
+  const [tailX, tailY] = ribbonPoint(tail, direction);
+  const [headX, headY] = ribbonPoint(rise, direction);
+  const gradient = ctx.createLinearGradient(0, tailY, 0, headY);
+  gradient.addColorStop(0, `${gold}00`);
+  gradient.addColorStop(.58, `${gold}d5`);
+  gradient.addColorStop(1, pale);
+  ctx.strokeStyle = gradient;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.beginPath();
   ctx.moveTo(tailX, tailY);
   for (let i = 1; i <= 24; i++) {
-    const [x, y] = ribbonPoint(tail + (rise - tail) * i / 24);
+    const [x, y] = ribbonPoint(tail + (rise - tail) * i / 24, direction);
     ctx.lineTo(x, y);
   }
   ctx.globalAlpha = opacity * .24;
@@ -548,58 +437,94 @@ function drawFinaleRibbon(ctx, progress) {
   ctx.globalAlpha = opacity;
   ctx.lineWidth = 3.2;
   ctx.stroke();
-  glow(ctx, headX, headY, 32, '#ffde838a');
-  ctx.fillStyle = '#fff9db';
+  glow(ctx, headX, headY, 33, halo);
+  ctx.fillStyle = pale;
   glint(ctx, headX, headY, 7);
 
   for (let i = 1; i <= 22; i++) {
     const trail = i / 22;
     const position = rise - trail * .55;
     if (position < 0) continue;
-    const [x, y] = ribbonPoint(position);
+    const [x, y] = ribbonPoint(position, direction);
     const drift = 8 + 30 * trail;
     ctx.globalAlpha = opacity * (1 - trail * .7);
-    ctx.fillStyle = i % 3 ? '#ffdfa3' : '#d7f6ff';
+    ctx.fillStyle = i % 3 ? gold : accent;
     glint(ctx, x + Math.sin(i * 2.4) * drift, y + Math.cos(i * 1.7) * drift, 2 + (i % 4) * .7);
   }
   ctx.restore();
 }
 
-function drawFinale(ctx, progress) {
+function drawStarBurst(ctx, bloom, palette) {
+  const pulse = Math.sin(Math.PI * bloom);
   ctx.save();
-  ctx.globalAlpha = .66 * Math.sin(Math.PI * progress);
-  ctx.translate(0, 430);
-  ctx.scale(1, .16);
-  glow(ctx, 0, 0, 220, '#ffdc9cbd');
+  ctx.translate(0, -14);
+  ctx.globalAlpha = pulse;
+  glow(ctx, 0, 0, 106 + 47 * bloom, palette.glow);
+  glow(ctx, 0, 0, 49 + 28 * bloom, `${palette.pale}87`);
+  ctx.rotate(.3 + .45 * bloom);
+  drawSparkles(ctx, 0, 0, bloom, palette.pale, 60);
   ctx.restore();
 
   ctx.save();
-  for (const { x, y, drift, wait, size, color } of finaleSnow) {
+  for (const [index, { angle, radius, size, delay }] of starSparks.entries()) {
+    const age = (bloom - delay) / (.94 - delay);
+    if (age < 0 || age >= 1) continue;
+    const spread = radius * (1 - (1 - age) ** 2);
+    const x = Math.cos(angle) * spread;
+    const y = -14 + Math.sin(angle) * spread * .58 + 117 * age ** 2;
+    ctx.globalAlpha = Math.sin(Math.PI * age) ** .74;
+    ctx.fillStyle = index % 3 ? palette.pale : palette.accent;
+    glint(ctx, x, y, size * (1 - .42 * age));
+  }
+
+  const waveY = -14 + 445 * bloom;
+  for (const { position: [x, y] } of decorations) {
+    const shine = Math.max(0, 1 - Math.abs(y - waveY) / 43);
+    if (!shine) continue;
+    ctx.globalAlpha = .7 * shine * pulse;
+    glow(ctx, x, y, 21 + shine * 9, palette.glow);
+    ctx.fillStyle = palette.pale;
+    glint(ctx, x + 4, y - 6, 2 + 3.4 * shine);
+  }
+  ctx.restore();
+}
+
+function drawFinale(ctx, progress, palette) {
+  const reflectedLight = Math.sin(Math.PI * progress);
+  ctx.save();
+  ctx.globalAlpha = .82 * reflectedLight;
+  ctx.translate(0, 439);
+  ctx.scale(1, .17);
+  glow(ctx, 0, 0, 226, palette.glow);
+  ctx.restore();
+
+  const ripple = (progress - .72) / .28;
+  if (ripple >= 0) {
+    ctx.save();
+    ctx.globalAlpha = .75 * Math.sin(Math.PI * ripple);
+    ctx.strokeStyle = palette.pale;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(0, 439, 45 + 183 * ripple, 7 + 24 * ripple, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.save();
+  for (const [index, { x, y, drift, wait, size }] of finaleSnow.entries()) {
     const age = (progress - wait) / .48;
     if (age < 0 || age >= 1) continue;
     ctx.globalAlpha = .77 * Math.sin(Math.PI * age);
-    disc(ctx, x + drift * age, y + 42 * age, size, color);
+    disc(ctx, x + drift * age, y + 44 * age, size, index % 3 ? palette.pale : palette.accent);
   }
   ctx.restore();
-  drawFinaleRibbon(ctx, progress);
-
-  const bloom = (progress - .65) / .35;
-  if (bloom < 0) return;
-  ctx.save();
-  ctx.translate(0, -14);
-  ctx.globalAlpha = Math.sin(Math.PI * bloom);
-  glow(ctx, 0, 0, 106 + 47 * bloom, '#ffd77cb8');
-  glow(ctx, 0, 0, 47 + 26 * bloom, '#fff2bd7a');
-  ctx.rotate(.3 + .45 * bloom);
-  drawSparkles(ctx, 0, 0, bloom, '#fff1b5', 62);
-  ctx.rotate(Math.PI / 6);
-  drawSparkles(ctx, 0, 0, bloom, '#d5f7ff', 44);
-  ctx.restore();
+  drawFinaleRibbon(ctx, progress, palette);
+  if (progress >= .53) drawStarBurst(ctx, (progress - .53) / .47, palette);
 }
 
 const revealDuration = 2500;
 const fadeDuration = 900;
-export const finaleDuration = 3000;
+export const finaleDuration = 4000;
 
 export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } = {}) {
   const ctx = canvas.getContext('2d');
@@ -613,6 +538,8 @@ export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } =
   let timeoutId;
   let lastPaint = -Infinity;
   let treeTransform;
+  let viewport = { width: 0, height: 0 };
+  let scenery = winterScenes[0];
 
   if (fullyLit) {
     for (const decoration of decorations) {
@@ -652,7 +579,7 @@ export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } =
     if (animate && finaleStartedAt !== null) {
       const progress = Math.max(0, (now - finaleStartedAt) / finaleDuration);
       if (progress < 1) {
-        drawFinale(ctx, progress);
+        drawFinale(ctx, progress, scenery.finale);
         needsFrame = true;
       }
     }
@@ -672,8 +599,8 @@ export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } =
     paint(performance.now());
   }
 
-  const observer = new ResizeObserver(([entry]) => {
-    const { width, height } = entry.contentRect;
+  function rebuildBackdrop() {
+    const { width, height } = viewport;
     if (!width || !height) {
       treeTransform = undefined;
       redraw();
@@ -690,15 +617,27 @@ export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } =
     treeTransform = [scale * ratio, 0, 0, scale * ratio, treeX * ratio, treeY * ratio];
 
     backdropCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    winterLandscape(backdropCtx, width, height, ground);
+    winterLandscape(backdropCtx, width, height, ground, scenery);
     backdropCtx.setTransform(...treeTransform);
     evergreen(backdropCtx);
+    scenery.foreground(backdropCtx);
     redraw();
+  }
+
+  const observer = new ResizeObserver(([entry]) => {
+    viewport = entry.contentRect;
+    rebuildBackdrop();
   });
   observer.observe(canvas);
   reducedMotion.addEventListener('change', redraw);
 
   return {
+    setScenery(index) {
+      const next = winterScenes[index];
+      if (next === scenery) return;
+      scenery = next;
+      rebuildBackdrop();
+    },
     lightSection(section, count, now, duration) {
       const order = count === decorationCount ? individualOrder : lightingOrder;
       const first = Math.floor(section * decorationCount / count);
