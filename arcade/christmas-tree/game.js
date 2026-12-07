@@ -10,7 +10,7 @@ const copy = {
     challengeInstructions: 'Light up the tree as quickly as you can.',
     complete: 'Tree complete',
     finished: 'Time is up',
-    summary: (presses, target) => `Presses ${presses} / ${target}`
+    summary: presses => `${presses} ${presses === 1 ? 'press' : 'presses'}`
   },
   fr: {
     time: value => `${value} s`,
@@ -19,7 +19,7 @@ const copy = {
     challengeInstructions: 'Allume le sapin le plus rapidement possible.',
     complete: 'Sapin décoré',
     finished: 'Temps écoulé',
-    summary: (presses, target) => `${presses} / ${target} pressions`
+    summary: presses => `${presses} ${presses === 1 ? 'pression' : 'pressions'}`
   },
   ja: {
     time: value => `${value}秒`,
@@ -28,7 +28,7 @@ const copy = {
     challengeInstructions: 'できるだけ早くツリーを光らせよう。',
     complete: 'ツリーのかざりつけ完了',
     finished: '時間切れ',
-    summary: (presses, target) => `押した回数 ${presses} / ${target}`
+    summary: presses => `押した回数 ${presses}`
   }
 };
 
@@ -49,9 +49,8 @@ const game = document.getElementById('game-screen');
 const sceneButton = document.getElementById('scene-activate');
 const decorationStatus = document.getElementById('decoration-status');
 const challengeHud = document.getElementById('challenge-hud');
-const pressProgress = document.getElementById('press-progress');
 const remainingTime = document.getElementById('remaining-time');
-const timeMeter = document.getElementById('time-meter');
+const countdownDial = document.getElementById('countdown-dial');
 const bestTime = document.getElementById('best-time');
 const results = document.getElementById('round-results');
 const resultsTitle = document.getElementById('results-title');
@@ -126,12 +125,8 @@ function updateClock(at = performance.now()) {
     : Math.max(0, (attempt.deadline - at) / 1000);
   const label = copy[language()].time(Math.ceil(remaining));
   if (remainingTime.textContent !== label) remainingTime.textContent = label;
-  timeMeter.value = remaining;
+  countdownDial.style.setProperty('--tree-time-remaining', `${remaining / attempt.seconds}turn`);
   if (remaining === 0) finishRun(false);
-}
-
-function updatePressProgress() {
-  pressProgress.textContent = `${attempt.presses} / ${attempt.sections}`;
 }
 
 async function enterFullscreen() {
@@ -189,10 +184,8 @@ function startGame() {
   challengeHud.hidden = seconds === 0;
   decorationStatus.textContent = '';
   if (seconds) {
-    timeMeter.max = attempt.seconds;
     const record = readBestTime();
     bestTime.textContent = Number.isFinite(record) ? formatTime(record) : '—';
-    updatePressProgress();
     updateClock();
   }
   sceneButton.focus({ preventScroll: true });
@@ -222,7 +215,7 @@ function showResults(clearTime) {
   const complete = clearTime !== null;
   const message = copy[language()];
   resultsTitle.textContent = complete ? message.complete : message.finished;
-  resultsSummary.textContent = complete ? formatTime(clearTime) : message.summary(attempt.presses, attempt.sections);
+  resultsSummary.textContent = complete ? formatTime(clearTime) : message.summary(attempt.presses);
   resultsSummary.classList.toggle('elapsed', complete);
   results.showModal();
 }
@@ -267,7 +260,6 @@ function activateScene() {
     }
   }
 
-  if (attempt.seconds) updatePressProgress();
   if (attempt.presses === attempt.sections) {
     finishRun(true, now);
     return;

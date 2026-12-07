@@ -458,6 +458,17 @@ const [openingGarland] = decorations;
 const individualOrder = [openingGarland, ...lightingOrder.filter(decoration => decoration !== openingGarland)];
 export const decorationCount = decorations.length;
 
+function glint(ctx, x, y, size) {
+  const curve = size * .14;
+  ctx.beginPath();
+  ctx.moveTo(x, y - size);
+  ctx.quadraticCurveTo(x + curve, y - curve, x + size, y);
+  ctx.quadraticCurveTo(x + curve, y + curve, x, y + size);
+  ctx.quadraticCurveTo(x - curve, y + curve, x - size, y);
+  ctx.quadraticCurveTo(x - curve, y - curve, x, y - size);
+  ctx.fill();
+}
+
 function drawSparkles(ctx, x, y, progress, color, radius) {
   ctx.save();
   ctx.globalAlpha *= .83 * (1 - progress);
@@ -468,13 +479,7 @@ function drawSparkles(ctx, x, y, progress, color, radius) {
     const px = x + Math.cos(angle) * distance;
     const py = y + Math.sin(angle) * distance;
     const size = (i % 3 + 2.5) * (1 - .35 * progress);
-    ctx.beginPath();
-    ctx.moveTo(px, py - size);
-    ctx.quadraticCurveTo(px + size * .14, py - size * .14, px + size, py);
-    ctx.quadraticCurveTo(px + size * .14, py + size * .14, px, py + size);
-    ctx.quadraticCurveTo(px - size * .14, py + size * .14, px - size, py);
-    ctx.quadraticCurveTo(px - size * .14, py - size * .14, px, py - size);
-    ctx.fill();
+    glint(ctx, px, py, size);
   }
   ctx.restore();
 }
@@ -498,20 +503,98 @@ function drawDecoration(ctx, { group, position, index }, progress, opacity, with
   ctx.restore();
 }
 
+const finaleRandom = seededRandom(83);
+const finaleSnow = Array.from({ length: 34 }, (_, index) => ({
+  x: (finaleRandom() * 2 - 1) * 226,
+  y: 14 + finaleRandom() * 407,
+  drift: (finaleRandom() * 2 - 1) * 22,
+  wait: .14 + finaleRandom() * .39,
+  size: 1.15 + finaleRandom() * 1.65,
+  color: index % 3 ? '#ffebbb' : '#d3f5ff'
+}));
+
+function ribbonPoint(rise) {
+  return [
+    Math.sin(rise * Math.PI * 5.15 + .55) * 162 * (1 - rise),
+    402 - 416 * rise
+  ];
+}
+
+function drawFinaleRibbon(ctx, progress) {
+  const rise = Math.min(1, progress / .71);
+  const tail = Math.max(0, rise - .32);
+  const opacity = Math.min(1, progress / .08, (.96 - progress) / .25);
+  if (rise === tail || opacity <= 0) return;
+
+  ctx.save();
+  const [tailX, tailY] = ribbonPoint(tail);
+  const [headX, headY] = ribbonPoint(rise);
+  const gold = ctx.createLinearGradient(0, tailY, 0, headY);
+  gold.addColorStop(0, '#ecb46b00');
+  gold.addColorStop(.58, '#ffd483c7');
+  gold.addColorStop(1, '#fff8d9');
+  ctx.strokeStyle = gold;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(tailX, tailY);
+  for (let i = 1; i <= 24; i++) {
+    const [x, y] = ribbonPoint(tail + (rise - tail) * i / 24);
+    ctx.lineTo(x, y);
+  }
+  ctx.globalAlpha = opacity * .24;
+  ctx.lineWidth = 12;
+  ctx.stroke();
+  ctx.globalAlpha = opacity;
+  ctx.lineWidth = 3.2;
+  ctx.stroke();
+  glow(ctx, headX, headY, 32, '#ffde838a');
+  ctx.fillStyle = '#fff9db';
+  glint(ctx, headX, headY, 7);
+
+  for (let i = 1; i <= 22; i++) {
+    const trail = i / 22;
+    const position = rise - trail * .55;
+    if (position < 0) continue;
+    const [x, y] = ribbonPoint(position);
+    const drift = 8 + 30 * trail;
+    ctx.globalAlpha = opacity * (1 - trail * .7);
+    ctx.fillStyle = i % 3 ? '#ffdfa3' : '#d7f6ff';
+    glint(ctx, x + Math.sin(i * 2.4) * drift, y + Math.cos(i * 1.7) * drift, 2 + (i % 4) * .7);
+  }
+  ctx.restore();
+}
+
 function drawFinale(ctx, progress) {
   ctx.save();
-  ctx.globalAlpha = .8 * Math.sin(Math.PI * progress);
-  glow(ctx, 0, -14, 95 + 44 * progress, '#ffd783ad');
-  ctx.translate(0, 418 - progress * 430);
-  ctx.scale(1.45, .36);
-  glow(ctx, 0, 0, 116, '#ffe2a5a3');
+  ctx.globalAlpha = .66 * Math.sin(Math.PI * progress);
+  ctx.translate(0, 430);
+  ctx.scale(1, .16);
+  glow(ctx, 0, 0, 220, '#ffdc9cbd');
   ctx.restore();
 
-  for (const [x, y, delay] of [[-134, 351, 0], [123, 316, .08], [-87, 232, .18],
-    [74, 159, .3], [-30, 84, .42], [0, -14, .49]]) {
-    const age = (progress - delay) * 1.9;
-    if (age >= 0 && age < 1) drawSparkles(ctx, x, y - 22 * age, age, '#fff0b5', 42);
+  ctx.save();
+  for (const { x, y, drift, wait, size, color } of finaleSnow) {
+    const age = (progress - wait) / .48;
+    if (age < 0 || age >= 1) continue;
+    ctx.globalAlpha = .77 * Math.sin(Math.PI * age);
+    disc(ctx, x + drift * age, y + 42 * age, size, color);
   }
+  ctx.restore();
+  drawFinaleRibbon(ctx, progress);
+
+  const bloom = (progress - .65) / .35;
+  if (bloom < 0) return;
+  ctx.save();
+  ctx.translate(0, -14);
+  ctx.globalAlpha = Math.sin(Math.PI * bloom);
+  glow(ctx, 0, 0, 106 + 47 * bloom, '#ffd77cb8');
+  glow(ctx, 0, 0, 47 + 26 * bloom, '#fff2bd7a');
+  ctx.rotate(.3 + .45 * bloom);
+  drawSparkles(ctx, 0, 0, bloom, '#fff1b5', 62);
+  ctx.rotate(Math.PI / 6);
+  drawSparkles(ctx, 0, 0, bloom, '#d5f7ff', 44);
+  ctx.restore();
 }
 
 const revealDuration = 2500;
