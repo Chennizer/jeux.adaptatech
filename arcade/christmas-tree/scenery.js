@@ -1,9 +1,5 @@
-import { disc, glow, seededRandom } from './canvas-art.js';
-
-function fillPath(ctx, path, color) {
-  ctx.fillStyle = color;
-  ctx.fill(new Path2D(path));
-}
+import { drawCabin, drawCabinFire } from './cabin.js';
+import { disc, distantPine, fillPath, glow, seededRandom } from './canvas-art.js';
 
 function snowShadow(ctx, x, y, width) {
   ctx.save();
@@ -11,25 +7,6 @@ function snowShadow(ctx, x, y, width) {
   ctx.scale(1, .19);
   glow(ctx, 0, 0, width, '#34465885');
   ctx.restore();
-}
-
-function distantPine(ctx, x, bottom, height, width, color) {
-  const y = bottom - height;
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo(x, y);
-  ctx.lineTo(x + width * .54, y + height * .51);
-  ctx.lineTo(x + width * .28, y + height * .45);
-  ctx.lineTo(x + width * .79, y + height * .76);
-  ctx.lineTo(x + width * .49, y + height * .70);
-  ctx.lineTo(x + width, bottom);
-  ctx.lineTo(x - width, bottom);
-  ctx.lineTo(x - width * .49, y + height * .70);
-  ctx.lineTo(x - width * .79, y + height * .76);
-  ctx.lineTo(x - width * .28, y + height * .45);
-  ctx.lineTo(x - width * .54, y + height * .51);
-  ctx.closePath();
-  ctx.fill();
 }
 
 function drawCottage(ctx, x, y, size, wall) {
@@ -246,6 +223,12 @@ export const winterScenes = [
     landscape: drawPond,
     foreground: drawSled,
     finale: { direction: 1, gold: '#edcfff', pale: '#fff0d9', accent: '#a9eaff', glow: '#ddbdff97' }
+  },
+  {
+    background: drawCabin,
+    ambient: drawCabinFire,
+    foreground: drawVillageGifts,
+    finale: { direction: -1, gold: '#ffc279', pale: '#fff4cc', accent: '#f89eae', glow: '#ffa45ca1' }
   }
 ];
 

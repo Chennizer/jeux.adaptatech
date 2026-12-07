@@ -1,7 +1,7 @@
 import { createGameAudio } from './audio.js';
 import { createTreeScene, decorationCount, finaleDuration } from './scene.js';
 import { winterScenes } from './scenery.js';
-import { createSkyAnimation } from './sky.js';
+import { createSceneryAnimation } from './sky.js';
 
 const copy = {
   en: {
@@ -60,7 +60,7 @@ const replayButton = document.getElementById('replay-button');
 
 const menuScene = createTreeScene(document.getElementById('menu-scene'), { fullyLit: true });
 const tree = createTreeScene(document.getElementById('play-scene'), { skyClearance: .16 });
-const sky = createSkyAnimation(document.getElementById('sky-animation'));
+const sceneryAnimation = createSceneryAnimation(document.getElementById('sky-animation'));
 const audio = createGameAudio(document.getElementById('tree-music'));
 
 let screen = 'menu';
@@ -165,6 +165,7 @@ function handleFullscreenChange() {
 function startGame() {
   const enteringGame = screen === 'menu';
   const mode = selectedMode();
+  const scenery = winterScenes[nextScenery];
   const { sections, fadeSeconds, seconds } = playModes[mode];
   clearInterval(clockId);
   clearTimeout(phaseTimeoutId);
@@ -178,7 +179,7 @@ function startGame() {
     presses: 0
   };
   tree.reset();
-  tree.setScenery(nextScenery);
+  tree.setScenery(scenery);
   nextScenery = (nextScenery + 1) % winterScenes.length;
   screen = 'play';
   menu.hidden = true;
@@ -194,10 +195,8 @@ function startGame() {
   }
   sceneButton.focus({ preventScroll: true });
   audio.play();
-  if (enteringGame) {
-    sky.start();
-    enterFullscreen();
-  }
+  sceneryAnimation.start(scenery.ambient);
+  if (enteringGame) enterFullscreen();
 }
 
 function showMenu() {
@@ -206,9 +205,9 @@ function showMenu() {
   screen = 'menu';
   results.close();
   audio.stop();
-  sky.stop();
+  sceneryAnimation.stop();
   tree.reset();
-  menuScene.setScenery(nextScenery);
+  menuScene.setScenery(winterScenes[nextScenery]);
   leaveFullscreen();
   game.hidden = true;
   menu.hidden = false;

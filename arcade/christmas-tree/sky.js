@@ -1,3 +1,5 @@
+import { fillPath } from './canvas-art.js';
+
 const stars = [
   [.055, .34, 2.9], [.08, .77, 2.2], [.126, .15, 3.6], [.15, .47, 2.4],
   [.223, .26, 2.7], [.272, .68, 3.9], [.312, .44, 2.4], [.35, .82, 2.1],
@@ -5,11 +7,6 @@ const stars = [
   [.68, .39, 2.9], [.712, .69, 4], [.75, .14, 2.7], [.802, .5, 2.3],
   [.847, .27, 3.8], [.866, .81, 2.7], [.91, .6, 3.2], [.948, .18, 2.9]
 ];
-
-function fillPath(ctx, path, color) {
-  ctx.fillStyle = color;
-  ctx.fill(new Path2D(path));
-}
 
 function strokePath(ctx, path, color, width) {
   ctx.strokeStyle = color;
@@ -86,53 +83,61 @@ function drawStars(ctx, width, height, elapsed) {
   ctx.globalAlpha = 1;
 }
 
-export function createSkyAnimation(canvas) {
+export function createSceneryAnimation(canvas) {
   const ctx = canvas.getContext('2d');
   const sleigh = makeSleigh();
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let width = 0;
   let height = 0;
   let startedAt = null;
+  let drawAmbient = null;
   let lastPaint = -Infinity;
   let frameId = 0;
+
+  function drawSky(elapsed) {
+    const skyHeight = height * .4;
+    drawStars(ctx, width, skyHeight, elapsed);
+
+    const progress = (elapsed % 32000 - 1500) / 10500;
+    if (progress >= 0 && progress <= 1) {
+      const sleighWidth = Math.min(width * .65, skyHeight, 260);
+      const sleighHeight = sleighWidth * sleigh.height / sleigh.width;
+      const x = progress * (width + sleighWidth) - sleighWidth;
+      const y = skyHeight * (.215 + .026 * Math.sin(progress * Math.PI * 2)) - sleighHeight / 2;
+      ctx.drawImage(sleigh, x, y, sleighWidth, sleighHeight);
+    }
+  }
 
   function frame(now) {
     if (now - lastPaint >= 30) {
       lastPaint = now;
       const elapsed = Math.max(0, now - startedAt);
       ctx.clearRect(0, 0, width, height);
-      drawStars(ctx, width, height, elapsed);
-
-      const progress = (elapsed % 32000 - 1500) / 10500;
-      if (progress >= 0 && progress <= 1) {
-        const sleighWidth = Math.min(width * .65, height, 260);
-        const sleighHeight = sleighWidth * sleigh.height / sleigh.width;
-        const x = progress * (width + sleighWidth) - sleighWidth;
-        const y = height * (.215 + .026 * Math.sin(progress * Math.PI * 2)) - sleighHeight / 2;
-        ctx.drawImage(sleigh, x, y, sleighWidth, sleighHeight);
-      }
+      if (drawAmbient) drawAmbient(ctx, width, height, elapsed);
+      else drawSky(elapsed);
     }
     frameId = requestAnimationFrame(frame);
   }
 
   function syncMotion() {
-    if (startedAt !== null && width && height && !reducedMotion.matches) {
-      if (!frameId) frameId = requestAnimationFrame(frame);
-    } else {
-      cancelAnimationFrame(frameId);
-      frameId = 0;
-      ctx.clearRect(0, 0, width, height);
+    cancelAnimationFrame(frameId);
+    frameId = 0;
+    ctx.clearRect(0, 0, width, height);
+    if (startedAt === null || !width || !height) return;
+    if (reducedMotion.matches) drawAmbient?.(ctx, width, height, 0);
+    else {
+      lastPaint = -Infinity;
+      frame(performance.now());
     }
   }
 
   const observer = new ResizeObserver(([entry]) => {
     ({ width, height } = entry.contentRect);
     if (width && height) {
-      const ratio = Math.min(devicePixelRatio, 2, 2640 / width);
+      const ratio = Math.min(devicePixelRatio, 2, 2640 / width, 1800 / height);
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-      lastPaint = -Infinity;
     }
     syncMotion();
   });
@@ -140,9 +145,10 @@ export function createSkyAnimation(canvas) {
   reducedMotion.addEventListener('change', syncMotion);
 
   return {
-    start() {
+    start(painter = null) {
+      if (startedAt !== null && drawAmbient === painter) return;
+      drawAmbient = painter;
       startedAt = performance.now();
-      lastPaint = -Infinity;
       syncMotion();
     },
     stop() {

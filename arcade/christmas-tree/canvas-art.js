@@ -18,3 +18,27 @@ export function glow(ctx, x, y, radius, color) {
   gradient.addColorStop(1, 'transparent');
   disc(ctx, x, y, radius, gradient);
 }
+
+export function fillPath(ctx, path, color) {
+  ctx.fillStyle = color;
+  ctx.fill(new Path2D(path));
+}
+
+export function distantPine(ctx, x, bottom, height, width, color) {
+  const y = bottom - height;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + width * .54, y + height * .51);
+  ctx.lineTo(x + width * .28, y + height * .45);
+  ctx.lineTo(x + width * .79, y + height * .76);
+  ctx.lineTo(x + width * .49, y + height * .70);
+  ctx.lineTo(x + width, bottom);
+  ctx.lineTo(x - width, bottom);
+  ctx.lineTo(x - width * .49, y + height * .70);
+  ctx.lineTo(x - width * .79, y + height * .76);
+  ctx.lineTo(x - width * .28, y + height * .45);
+  ctx.lineTo(x - width * .54, y + height * .51);
+  ctx.closePath();
+  ctx.fill();
+}

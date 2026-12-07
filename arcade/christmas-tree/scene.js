@@ -1,3 +1,4 @@
+import { isNarrowCabin } from './cabin.js';
 import { disc, glow, seededRandom } from './canvas-art.js';
 import { winterLandscape, winterScenes } from './scenery.js';
 
@@ -611,13 +612,16 @@ export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } =
     canvas.width = backdrop.width = Math.round(width * ratio);
     canvas.height = backdrop.height = Math.round(height * ratio);
     const ground = height * (width / height < .8 ? .79 : .863);
-    const scale = Math.min(width / 472, height / 565, (ground - height * skyClearance) / 473);
-    const treeX = width / 2;
+    const narrowCabin = scenery.background && isNarrowCabin(width, height);
+    const scale = Math.min(width / (narrowCabin ? 600 : 472), height / 565, (ground - height * skyClearance) / 473);
+    const treeX = width * (narrowCabin ? .625 : .5);
     const treeY = ground - scale * 430;
     treeTransform = [scale * ratio, 0, 0, scale * ratio, treeX * ratio, treeY * ratio];
 
     backdropCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    winterLandscape(backdropCtx, width, height, ground, scenery);
+    if (scenery.background) scenery.background(backdropCtx, width, height, ground, treeX);
+    else winterLandscape(backdropCtx, width, height, ground, scenery);
+    if (fullyLit) scenery.ambient?.(backdropCtx, width, height, 0);
     backdropCtx.setTransform(...treeTransform);
     evergreen(backdropCtx);
     scenery.foreground(backdropCtx);
@@ -632,8 +636,7 @@ export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } =
   reducedMotion.addEventListener('change', redraw);
 
   return {
-    setScenery(index) {
-      const next = winterScenes[index];
+    setScenery(next) {
       if (next === scenery) return;
       scenery = next;
       rebuildBackdrop();
