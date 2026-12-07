@@ -1,5 +1,5 @@
 import { createGameAudio } from './audio.js';
-import { createDwellSelection } from './gaze.js';
+import { createDwellSelection, createGazePointer } from './gaze.js';
 import { createTreeScene, decorationCount, drawDecorationPreview, finaleDuration } from './scene.js';
 import { winterScenes } from './scenery.js';
 import { createSceneryAnimation } from './sky.js';
@@ -58,6 +58,7 @@ const dwellValue = document.getElementById('dwell-value');
 const challengeSettings = document.getElementById('challenge-settings');
 const modeDescription = document.getElementById('mode-description');
 const game = document.getElementById('game-screen');
+const gazePointer = document.getElementById('gazePointer');
 const decorationPicker = document.getElementById('decoration-picker');
 const decorationTiles = [...decorationPicker.querySelectorAll('[data-decoration]')];
 const decorationStatus = document.getElementById('decoration-status');
@@ -74,6 +75,7 @@ const menuScene = createTreeScene(document.getElementById('menu-scene'), { fully
 const tree = createTreeScene(document.getElementById('play-scene'), { skyClearance: .16 });
 const sceneryAnimation = createSceneryAnimation(document.getElementById('sky-animation'));
 const audio = createGameAudio(document.getElementById('tree-music'));
+const hideGazePointer = createGazePointer(game, gazePointer);
 const dwellSelection = createDwellSelection([...decorationTiles, replayButton], tile => {
   if (tile === replayButton) replayButton.click();
   else activateScene(tile);
@@ -252,6 +254,7 @@ function startGame() {
   screen = 'play';
   menu.hidden = true;
   results.close();
+  game.append(gazePointer);
   game.classList.toggle('eyegaze-mode', gaze);
   decorationPicker.hidden = !gaze;
   game.hidden = false;
@@ -261,6 +264,7 @@ function startGame() {
   } else {
     game.setAttribute('aria-keyshortcuts', 'Space');
     dwellSelection.disable();
+    hideGazePointer();
   }
   challengeHud.hidden = seconds === 0;
   decorationStatus.textContent = '';
@@ -284,6 +288,7 @@ function showMenu() {
   clearInterval(sceneryIntervalId);
   screen = 'menu';
   dwellSelection.disable();
+  hideGazePointer();
   results.close();
   audio.stop();
   sceneryAnimation.stop();
@@ -303,7 +308,10 @@ function showResults(clearTime) {
   resultsSummary.textContent = complete ? formatTime(clearTime) : message.summary(attempt.presses, attempt.gaze);
   resultsSummary.classList.toggle('elapsed', complete);
   results.showModal();
-  if (attempt.gaze) dwellSelection.enable([replayButton], attempt.dwellDuration);
+  if (attempt.gaze) {
+    results.append(gazePointer);
+    dwellSelection.enable([replayButton], attempt.dwellDuration);
+  }
 }
 
 function finishRun(complete, now) {

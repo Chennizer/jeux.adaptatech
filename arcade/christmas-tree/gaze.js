@@ -52,3 +52,34 @@ export function createDwellSelection(tiles, selectTile) {
     }
   };
 }
+
+export function createGazePointer(game, pointer) {
+  function hide() {
+    pointer.hidden = true;
+    game.classList.remove('hide-native-cursor');
+  }
+
+  game.addEventListener('pointermove', event => {
+    if (!game.classList.contains('eyegaze-mode')) return;
+    if (event.pointerType === 'touch') {
+      hide();
+      return;
+    }
+    pointer.style.left = `${event.clientX}px`;
+    pointer.style.top = `${event.clientY}px`;
+    if (pointer.hidden) {
+      pointer.hidden = false;
+      game.classList.add('hide-native-cursor');
+    }
+  }, { passive: true });
+
+  game.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'touch') hide();
+  }, { passive: true });
+  game.addEventListener('pointerleave', hide);
+  game.addEventListener('pointercancel', hide);
+  window.addEventListener('blur', hide);
+  document.addEventListener('visibilitychange', hide);
+
+  return hide;
+}
