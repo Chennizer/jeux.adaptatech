@@ -12,9 +12,11 @@ const copy = {
     gazeInstructions: 'Look at a tile until it fills red to add that decoration.',
     gazeLit: (name, step) => `${name}. Decoration ${step} lit up.`,
     challengeInstructions: 'Light up the tree as quickly as you can.',
+    gazeChallengeInstructions: goal => `Look at each tile ${goal === 1 ? 'once' : `${goal} times`} to light up the tree as fast as you can.`,
+    gazeChallengeLit: (name, count, goal) => `${name}. ${count === goal ? 'Tile complete.' : `${count} of ${goal} looks counted.`}`,
     complete: 'Tree complete',
     finished: 'Time is up',
-    summary: (count, gaze) => `${count} ${gaze ? (count === 1 ? 'selection' : 'selections') : (count === 1 ? 'press' : 'presses')}`
+    summary: (count, gaze) => `${count} ${gaze ? (count === 1 ? 'look counted' : 'looks counted') : (count === 1 ? 'press' : 'presses')}`
   },
   fr: {
     time: value => `${value} s`,
@@ -23,9 +25,11 @@ const copy = {
     gazeInstructions: 'Regarde une tuile jusqu’à ce qu’elle devienne rouge pour ajouter cette décoration.',
     gazeLit: (name, step) => `${name}. Décoration ${step} allumée.`,
     challengeInstructions: 'Allume le sapin le plus rapidement possible.',
+    gazeChallengeInstructions: goal => `Fixe chaque tuile ${goal === 1 ? 'une fois' : `${goal} fois`} pour allumer le sapin le plus vite possible.`,
+    gazeChallengeLit: (name, count, goal) => `${name}. ${count === goal ? 'Tuile terminée.' : `${count} sur ${goal} fixations.`}`,
     complete: 'Sapin décoré',
     finished: 'Temps écoulé',
-    summary: (count, gaze) => `${count} ${gaze ? 'choix' : (count === 1 ? 'pression' : 'pressions')}`
+    summary: (count, gaze) => `${count} ${gaze ? (count === 1 ? 'fixation validée' : 'fixations validées') : (count === 1 ? 'pression' : 'pressions')}`
   },
   ja: {
     time: value => `${value}秒`,
@@ -34,6 +38,8 @@ const copy = {
     gazeInstructions: 'タイルが赤くなるまで見つめて、飾りを付けよう。',
     gazeLit: (name, step) => `${name}。${step} 番目の飾りが光ったよ。`,
     challengeInstructions: 'できるだけ早くツリーを光らせよう。',
+    gazeChallengeInstructions: goal => `すべてのタイルを${goal}回ずつ見つめて、できるだけ早くツリーを光らせよう。`,
+    gazeChallengeLit: (name, count, goal) => `${name}。${count === goal ? 'タイル完了。' : `${goal}回のうち${count}回選びました。`}`,
     complete: 'ツリーのかざりつけ完了',
     finished: '時間切れ',
     summary: (count, gaze) => `${gaze ? '選んだ回数' : '押した回数'} ${count}`
@@ -46,6 +52,7 @@ const playModes = {
   medium: { sections: 10, fadeSeconds: 12, seconds: 0 },
   hard: { sections: 20, fadeSeconds: 12, seconds: 30 }
 };
+const gazeTileGoals = { easy: 1, medium: 2, hard: 3 };
 const sceneryInterval = 60_000;
 const bestStorageKey = 'adaptatech-christmas-tree-best:20-press-challenge';
 const menu = document.getElementById('control-panel');
@@ -135,7 +142,8 @@ function updateDwellValue() {
 }
 
 function updateModeSettings() {
-  const free = selectedMode() === 'free';
+  const mode = selectedMode();
+  const free = mode === 'free';
   const gaze = gazeSelected();
   const message = copy[language()];
   intro.hidden = !free || gaze;
@@ -145,7 +153,10 @@ function updateModeSettings() {
   challengeSettings.hidden = free;
   challengeSettings.disabled = free;
   const freeInstructions = gaze ? message.gazeInstructions : message.freeInstructions;
-  modeDescription.textContent = free ? freeInstructions : message.challengeInstructions;
+  const challengeInstructions = gaze && !free
+    ? message.gazeChallengeInstructions(gazeTileGoals[mode])
+    : message.challengeInstructions;
+  modeDescription.textContent = free ? freeInstructions : challengeInstructions;
 }
 
 function formatTime(tenths) {
@@ -158,7 +169,9 @@ function formatTime(tenths) {
 }
 
 function recordKey() {
-  return attempt.gaze ? `${bestStorageKey}:eyegaze:${attempt.dwellDuration}` : bestStorageKey;
+  return attempt.gaze
+    ? `adaptatech-christmas-tree-best:gaze-${attempt.gazeGoal}-per-tile:${attempt.dwellDuration}`
+    : bestStorageKey;
 }
 
 function readBestTime() {
@@ -233,7 +246,9 @@ function startGame() {
   const mode = selectedMode();
   const gaze = gazeSelected();
   const dwellDuration = Math.round(dwellTime.valueAsNumber * 1000);
-  const { sections, fadeSeconds, seconds: timeLimit } = playModes[mode];
+  const { sections: defaultSections, fadeSeconds, seconds: timeLimit } = playModes[mode];
+  const gazeGoal = gaze ? (gazeTileGoals[mode] ?? 0) : 0;
+  const sections = gazeGoal ? decorationTiles.length * gazeGoal : defaultSections;
   // The timed challenge gives gaze players the same time to move between targets.
   const seconds = gaze && timeLimit ? timeLimit + Math.ceil((sections - 1) * dwellDuration / 1000) : timeLimit;
   clearInterval(clockId);
@@ -244,11 +259,13 @@ function startGame() {
     seconds,
     individual: mode === 'free',
     gaze,
+    gazeGoal,
+    gazeProgress: new Map(),
     dwellDuration,
     decorationDuration: fadeSeconds * 1000,
     startedAt: null,
     deadline: null,
-    presses: 0
+    steps: 0
   };
   tree.reset();
   screen = 'play';
@@ -257,6 +274,11 @@ function startGame() {
   game.append(gazePointer);
   game.classList.toggle('eyegaze-mode', gaze);
   decorationPicker.hidden = !gaze;
+  for (const tile of decorationTiles) {
+    const indicators = tile.querySelector('.decoration-progress');
+    indicators.replaceChildren(...Array.from({ length: gazeGoal }, () => document.createElement('span')));
+    tile.classList.remove('goal-met');
+  }
   game.hidden = false;
   if (gaze) {
     game.removeAttribute('aria-keyshortcuts');
@@ -305,7 +327,7 @@ function showResults(clearTime) {
   const complete = clearTime !== null;
   const message = copy[language()];
   resultsTitle.textContent = complete ? message.complete : message.finished;
-  resultsSummary.textContent = complete ? formatTime(clearTime) : message.summary(attempt.presses, attempt.gaze);
+  resultsSummary.textContent = complete ? formatTime(clearTime) : message.summary(attempt.steps, attempt.gaze);
   resultsSummary.classList.toggle('elapsed', complete);
   results.showModal();
   if (attempt.gaze) {
@@ -331,6 +353,17 @@ function finishRun(complete, now) {
   phaseTimeoutId = setTimeout(() => showResults(clearTime), finaleDuration);
 }
 
+function countGazeStep(tile) {
+  const count = attempt.gazeProgress.get(tile) ?? 0;
+  if (count === attempt.gazeGoal) return count;
+  const next = count + 1;
+  attempt.gazeProgress.set(tile, next);
+  attempt.steps++;
+  tile.querySelector('.decoration-progress').children[count].classList.add('is-lit');
+  if (next === attempt.gazeGoal) tile.classList.add('goal-met');
+  return next;
+}
+
 function activateScene(tile) {
   if (screen !== 'play' || attempt.gaze !== Boolean(tile)) return;
   const now = performance.now();
@@ -340,14 +373,19 @@ function activateScene(tile) {
   }
   audio.playSwitchSound();
 
-  const section = attempt.presses % attempt.sections;
-  if (tile) tree.lightDecoration(tile.dataset.decoration, now, attempt.decorationDuration);
-  else tree.lightSection(section, attempt.sections, now, attempt.decorationDuration);
-  attempt.presses++;
   const message = copy[language()];
-  decorationStatus.textContent = tile
-    ? message.gazeLit(tile.querySelector('.decoration-label').textContent, attempt.presses)
-    : message.lit(section + 1, attempt.individual);
+  if (tile) {
+    tree.lightDecoration(tile.dataset.decoration, now, attempt.decorationDuration);
+    const name = tile.querySelector('.decoration-label').textContent;
+    decorationStatus.textContent = attempt.gazeGoal
+      ? message.gazeChallengeLit(name, countGazeStep(tile), attempt.gazeGoal)
+      : message.gazeLit(name, ++attempt.steps);
+  } else {
+    const section = attempt.steps % attempt.sections;
+    tree.lightSection(section, attempt.sections, now, attempt.decorationDuration);
+    attempt.steps++;
+    decorationStatus.textContent = message.lit(section + 1, attempt.individual);
+  }
   if (attempt.individual) return;
 
   if (attempt.startedAt === null) {
@@ -358,7 +396,7 @@ function activateScene(tile) {
     }
   }
 
-  if (attempt.presses === attempt.sections) {
+  if (attempt.steps === attempt.sections) {
     finishRun(true, now);
     return;
   }

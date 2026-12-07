@@ -31,7 +31,7 @@ export function createDwellSelection(tiles, selectTile) {
       if (hovered === tile) reset();
     }
 
-    tile.addEventListener('pointerenter', begin);
+    // A new scene can put a tile under the stationary pointer.
     tile.addEventListener('pointermove', begin);
     tile.addEventListener('pointerleave', leave);
     tile.addEventListener('pointercancel', leave);
