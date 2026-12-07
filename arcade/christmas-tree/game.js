@@ -48,7 +48,6 @@ const intro = document.getElementById('control-panel-instructions');
 const challengeSettings = document.getElementById('challenge-settings');
 const modeDescription = document.getElementById('mode-description');
 const game = document.getElementById('game-screen');
-const sceneButton = document.getElementById('scene-activate');
 const decorationStatus = document.getElementById('decoration-status');
 const challengeHud = document.getElementById('challenge-hud');
 const remainingTime = document.getElementById('remaining-time');
@@ -206,7 +205,6 @@ function startGame() {
   menu.hidden = true;
   results.close();
   game.hidden = false;
-  sceneButton.hidden = false;
   challengeHud.hidden = seconds === 0;
   decorationStatus.textContent = '';
   if (seconds) {
@@ -214,7 +212,7 @@ function startGame() {
     bestTime.textContent = Number.isFinite(record) ? formatTime(record) : '—';
     updateClock();
   }
-  sceneButton.focus({ preventScroll: true });
+  game.focus({ preventScroll: true });
   audio.play();
   changeScenery();
   if (attempt.individual) {
@@ -251,7 +249,6 @@ function showResults(clearTime) {
 
 function finishRun(complete, now) {
   clearInterval(clockId);
-  sceneButton.hidden = true;
   challengeHud.hidden = true;
 
   if (!complete) {
@@ -273,7 +270,7 @@ function activateScene() {
     finishRun(false);
     return;
   }
-  audio.ding();
+  audio.playSwitchSound();
 
   const section = attempt.presses % attempt.sections;
   tree.lightSection(section, attempt.sections, now, attempt.decorationDuration);
@@ -306,7 +303,6 @@ document.getElementById('language-toggle').addEventListener('click', () => {
   toggleLanguage();
   updateModeSettings();
 });
-sceneButton.addEventListener('click', activateScene);
 replayButton.addEventListener('click', () => {
   if (screen === 'results') startGame();
 });
@@ -323,16 +319,20 @@ document.addEventListener('keydown', event => {
     showMenu();
     return;
   }
-  const switchKey = event.code === 'Space' || event.key === ' ' || event.key === 'Enter';
-  if (!switchKey || event.altKey || event.ctrlKey || event.metaKey) return;
-
-  const target = event.target;
-  if (target instanceof Element && target.closest('input, select, textarea, [contenteditable]')) return;
-  if (event.repeat || screen === 'finale') {
+  if (screen === 'results' && event.key === 'Enter') {
     event.preventDefault();
     return;
   }
-  if (target !== sceneButton && target instanceof Element && target.closest('button, a[href]')) return;
+  const switchKey = event.code === 'Space' || event.key === ' ' || event.key === 'Spacebar';
+  if (!switchKey) return;
+
+  if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+    event.preventDefault();
+    return;
+  }
+  const target = event.target;
+  if (screen === 'menu' && target instanceof Element &&
+      target.closest('input, select, textarea, [contenteditable], button, a[href]')) return;
   event.preventDefault();
 
   if (screen === 'menu') form.requestSubmit();
