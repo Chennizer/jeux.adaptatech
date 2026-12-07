@@ -1,6 +1,6 @@
 import { isNarrowCabin } from './cabin.js';
 import { disc, glow, seededRandom } from './canvas-art.js';
-import { winterLandscape, winterScenes } from './scenery.js';
+import { sceneryFadeProgress, winterLandscape, winterScenes } from './scenery.js';
 
 function boughPath(ctx, x, top, w, h) {
   ctx.beginPath();
@@ -527,20 +527,29 @@ const revealDuration = 2500;
 const fadeDuration = 900;
 export const finaleDuration = 4000;
 
+const evergreenBounds = { left: -220, top: -8, width: 440, height: 472 };
+const evergreenSprite = document.createElement('canvas');
+const evergreenRatio = 3;
+evergreenSprite.width = evergreenBounds.width * evergreenRatio;
+evergreenSprite.height = evergreenBounds.height * evergreenRatio;
+const spriteCtx = evergreenSprite.getContext('2d');
+spriteCtx.setTransform(evergreenRatio, 0, 0, evergreenRatio,
+  -evergreenBounds.left * evergreenRatio, -evergreenBounds.top * evergreenRatio);
+evergreen(spriteCtx);
+
 export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } = {}) {
   const ctx = canvas.getContext('2d');
-  const backdrop = document.createElement('canvas');
-  const backdropCtx = backdrop.getContext('2d');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const visible = new Map();
+  let backdrop = { scenery: winterScenes[0], canvas: document.createElement('canvas') };
+  let previousBackdrop = null;
+  let fadeStartedAt = null;
   let highlighted = new Set();
   let finaleStartedAt = null;
   let frameId = 0;
   let timeoutId;
   let lastPaint = -Infinity;
-  let treeTransform;
   let viewport = { width: 0, height: 0 };
-  let scenery = winterScenes[0];
 
   if (fullyLit) {
     for (const decoration of decorations) {
@@ -548,17 +557,47 @@ export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } =
     }
   }
 
+  function drawForeground(layer, opacity) {
+    ctx.save();
+    ctx.setTransform(...layer.treeTransform);
+    ctx.globalAlpha = opacity;
+    layer.scenery.foreground(ctx);
+    ctx.restore();
+  }
+
   function paint(now) {
     frameId = 0;
-    if (!treeTransform) return;
+    if (!viewport.width || !viewport.height) return;
     lastPaint = now;
 
     const animate = !reducedMotion.matches;
     const fadeLength = animate ? fadeDuration : 0;
-    ctx.drawImage(backdrop, 0, 0);
+    const blend = animate && previousBackdrop ? sceneryFadeProgress(now, fadeStartedAt) : 1;
+    if (blend === 1) previousBackdrop = null;
+    ctx.drawImage((previousBackdrop ?? backdrop).canvas, 0, 0);
+    if (previousBackdrop) {
+      ctx.globalAlpha = blend;
+      ctx.drawImage(backdrop.canvas, 0, 0);
+      ctx.globalAlpha = 1;
+    }
+
+    const treeTransform = previousBackdrop
+      ? backdrop.treeTransform.map((target, index) => {
+        const start = previousBackdrop.treeTransform[index];
+        return start + (target - start) * blend;
+      })
+      : backdrop.treeTransform;
     ctx.save();
     ctx.setTransform(...treeTransform);
-    let needsFrame = false;
+    const { left, top, width, height } = evergreenBounds;
+    ctx.drawImage(evergreenSprite, left, top, width, height);
+    ctx.restore();
+    if (previousBackdrop) drawForeground(previousBackdrop, 1 - blend);
+    drawForeground(backdrop, blend);
+
+    ctx.save();
+    ctx.setTransform(...treeTransform);
+    let needsFrame = Boolean(previousBackdrop);
     let nextFadeAt = Infinity;
     for (const decoration of decorations) {
       const appearance = visible.get(decoration);
@@ -580,7 +619,7 @@ export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } =
     if (animate && finaleStartedAt !== null) {
       const progress = Math.max(0, (now - finaleStartedAt) / finaleDuration);
       if (progress < 1) {
-        drawFinale(ctx, progress, scenery.finale);
+        drawFinale(ctx, progress, backdrop.scenery.finale);
         needsFrame = true;
       }
     }
@@ -600,31 +639,33 @@ export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } =
     paint(performance.now());
   }
 
-  function rebuildBackdrop() {
-    const { width, height } = viewport;
-    if (!width || !height) {
-      treeTransform = undefined;
-      redraw();
-      return;
-    }
-
-    const ratio = Math.min(devicePixelRatio, 2, 2640 / width, 1800 / height);
-    canvas.width = backdrop.width = Math.round(width * ratio);
-    canvas.height = backdrop.height = Math.round(height * ratio);
+  function paintBackdrop(layer, width, height, ratio) {
+    const { scenery, canvas: surface } = layer;
+    surface.width = canvas.width;
+    surface.height = canvas.height;
+    const backdropCtx = surface.getContext('2d');
     const ground = height * (width / height < .8 ? .79 : .863);
     const narrowCabin = scenery.background && isNarrowCabin(width, height);
     const scale = Math.min(width / (narrowCabin ? 600 : 472), height / 565, (ground - height * skyClearance) / 473);
     const treeX = width * (narrowCabin ? .625 : .5);
     const treeY = ground - scale * 430;
-    treeTransform = [scale * ratio, 0, 0, scale * ratio, treeX * ratio, treeY * ratio];
+    layer.treeTransform = [scale * ratio, 0, 0, scale * ratio, treeX * ratio, treeY * ratio];
 
     backdropCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
     if (scenery.background) scenery.background(backdropCtx, width, height, ground, treeX);
     else winterLandscape(backdropCtx, width, height, ground, scenery);
     if (fullyLit) scenery.ambient?.(backdropCtx, width, height, 0);
-    backdropCtx.setTransform(...treeTransform);
-    evergreen(backdropCtx);
-    scenery.foreground(backdropCtx);
+  }
+
+  function rebuildBackdrop() {
+    const { width, height } = viewport;
+    if (width && height) {
+      const ratio = Math.min(devicePixelRatio, 2, 2640 / width, 1800 / height);
+      canvas.width = Math.round(width * ratio);
+      canvas.height = Math.round(height * ratio);
+      paintBackdrop(backdrop, width, height, ratio);
+      if (previousBackdrop) paintBackdrop(previousBackdrop, width, height, ratio);
+    }
     redraw();
   }
 
@@ -636,9 +677,12 @@ export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } =
   reducedMotion.addEventListener('change', redraw);
 
   return {
-    setScenery(next) {
-      if (next === scenery) return;
-      scenery = next;
+    setScenery(next, transitionAt = null) {
+      if (next === backdrop.scenery) return;
+      fadeStartedAt = transitionAt;
+      previousBackdrop = transitionAt !== null && !reducedMotion.matches ? backdrop : null;
+      if (previousBackdrop) backdrop = { scenery: next, canvas: document.createElement('canvas') };
+      else backdrop.scenery = next;
       rebuildBackdrop();
     },
     lightSection(section, count, now, duration) {
@@ -666,6 +710,7 @@ export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } =
     },
     reset() {
       finaleStartedAt = null;
+      previousBackdrop = null;
       visible.clear();
       highlighted.clear();
       redraw();

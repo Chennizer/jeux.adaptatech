@@ -233,6 +233,7 @@ export function drawCabinFire(ctx, width, height, elapsed) {
   const hearth = hearthLayout(width, height);
   const sway = Math.sin(elapsed / 580);
   const swell = Math.cos(elapsed / 720);
+  const opacity = ctx.globalAlpha;
   ctx.save();
   ctx.translate(hearth.x, hearth.y);
   ctx.scale(hearth.scale, hearth.scale);
@@ -246,7 +247,7 @@ export function drawCabinFire(ctx, width, height, elapsed) {
   fillPath(ctx, 'M-44 -9 L-39 -16 L28 -6 L30 0 H13 L-42 -3Z M-25 -4 L34 -17 L41 -12 L38 -7 L-6 0 H-24Z', '#5b322d');
   for (let i = 0; i < 7; i++) {
     const rise = (elapsed / (2100 + i * 170) + i * .17) % 1;
-    ctx.globalAlpha = Math.sin(Math.PI * rise) * .78;
+    ctx.globalAlpha = opacity * Math.sin(Math.PI * rise) * .78;
     disc(ctx, (i - 3) * 7 + Math.sin(rise * 4 + i) * 4, -19 - rise * 56,
       1.2 + i % 3 * .5, '#ffe0a7');
   }

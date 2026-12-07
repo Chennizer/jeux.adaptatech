@@ -39,6 +39,7 @@ const playModes = {
   medium: { sections: 10, fadeSeconds: 12, seconds: 0 },
   hard: { sections: 20, fadeSeconds: 12, seconds: 30 }
 };
+const sceneryInterval = 60_000;
 const bestStorageKey = 'adaptatech-christmas-tree-best:20-press-challenge';
 const menu = document.getElementById('control-panel');
 const form = document.getElementById('game-menu');
@@ -67,9 +68,31 @@ let screen = 'menu';
 let attempt;
 let clockId;
 let phaseTimeoutId;
+let sceneryIntervalId;
 let sessionBestTime = Infinity;
 let gameWasFullscreen = false;
-let nextScenery = 0;
+let sceneryQueue = shuffleScenery();
+menuScene.setScenery(sceneryQueue[0]);
+
+function shuffleScenery(previous) {
+  const queue = [...winterScenes];
+  for (let i = queue.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [queue[i], queue[j]] = [queue[j], queue[i]];
+  }
+  if (queue.length > 1 && queue[0] === previous) {
+    const j = 1 + Math.floor(Math.random() * (queue.length - 1));
+    [queue[0], queue[j]] = [queue[j], queue[0]];
+  }
+  return queue;
+}
+
+function changeScenery(fadeStartedAt = null) {
+  const scenery = sceneryQueue.shift();
+  if (!sceneryQueue.length) sceneryQueue = shuffleScenery(scenery);
+  tree.setScenery(scenery, fadeStartedAt);
+  sceneryAnimation.start(scenery.ambient, fadeStartedAt);
+}
 
 function language() {
   const lang = document.documentElement.lang;
@@ -165,10 +188,10 @@ function handleFullscreenChange() {
 function startGame() {
   const enteringGame = screen === 'menu';
   const mode = selectedMode();
-  const scenery = winterScenes[nextScenery];
   const { sections, fadeSeconds, seconds } = playModes[mode];
   clearInterval(clockId);
   clearTimeout(phaseTimeoutId);
+  clearInterval(sceneryIntervalId);
   attempt = {
     sections,
     seconds,
@@ -179,8 +202,6 @@ function startGame() {
     presses: 0
   };
   tree.reset();
-  tree.setScenery(scenery);
-  nextScenery = (nextScenery + 1) % winterScenes.length;
   screen = 'play';
   menu.hidden = true;
   results.close();
@@ -195,19 +216,23 @@ function startGame() {
   }
   sceneButton.focus({ preventScroll: true });
   audio.play();
-  sceneryAnimation.start(scenery.ambient);
+  changeScenery();
+  if (attempt.individual) {
+    sceneryIntervalId = setInterval(() => changeScenery(performance.now()), sceneryInterval);
+  }
   if (enteringGame) enterFullscreen();
 }
 
 function showMenu() {
   clearInterval(clockId);
   clearTimeout(phaseTimeoutId);
+  clearInterval(sceneryIntervalId);
   screen = 'menu';
   results.close();
   audio.stop();
   sceneryAnimation.stop();
   tree.reset();
-  menuScene.setScenery(winterScenes[nextScenery]);
+  menuScene.setScenery(sceneryQueue[0]);
   leaveFullscreen();
   game.hidden = true;
   menu.hidden = false;

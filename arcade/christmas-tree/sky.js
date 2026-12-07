@@ -1,4 +1,5 @@
 import { fillPath } from './canvas-art.js';
+import { sceneryFadeProgress } from './scenery.js';
 
 const stars = [
   [.055, .34, 2.9], [.08, .77, 2.2], [.126, .15, 3.6], [.15, .47, 2.4],
@@ -60,6 +61,7 @@ function makeSleigh() {
 }
 
 function drawStars(ctx, width, height, elapsed) {
+  const opacity = ctx.globalAlpha;
   for (const [index, [u, v, size]] of stars.entries()) {
     const period = 2800 + index % 7 * 500;
     const phase = elapsed / period * Math.PI * 2 + index * 1.7;
@@ -67,7 +69,7 @@ function drawStars(ctx, width, height, elapsed) {
     const x = width * u;
     const y = height * v;
     const radius = size * (.75 + .45 * shine);
-    ctx.globalAlpha = .17 + .57 * shine ** 2;
+    ctx.globalAlpha = opacity * (.17 + .57 * shine ** 2);
     ctx.fillStyle = index % 3 ? '#fff5ce' : '#c8efff';
     ctx.beginPath();
     ctx.moveTo(x, y - radius);
@@ -80,7 +82,7 @@ function drawStars(ctx, width, height, elapsed) {
     ctx.lineTo(x - radius * .28, y - radius * .22);
     ctx.fill();
   }
-  ctx.globalAlpha = 1;
+  ctx.globalAlpha = opacity;
 }
 
 export function createSceneryAnimation(canvas) {
@@ -89,8 +91,8 @@ export function createSceneryAnimation(canvas) {
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let width = 0;
   let height = 0;
-  let startedAt = null;
-  let drawAmbient = null;
+  let ambient = null;
+  let previousAmbient = null;
   let lastPaint = -Infinity;
   let frameId = 0;
 
@@ -108,13 +110,23 @@ export function createSceneryAnimation(canvas) {
     }
   }
 
+  function drawAnimation({ painter, startedAt }, now, opacity) {
+    const elapsed = Math.max(0, now - startedAt);
+    ctx.save();
+    ctx.globalAlpha = opacity;
+    if (painter) painter(ctx, width, height, elapsed);
+    else drawSky(elapsed);
+    ctx.restore();
+  }
+
   function frame(now) {
     if (now - lastPaint >= 30) {
       lastPaint = now;
-      const elapsed = Math.max(0, now - startedAt);
+      const blend = previousAmbient ? sceneryFadeProgress(now, ambient.startedAt) : 1;
+      if (blend === 1) previousAmbient = null;
       ctx.clearRect(0, 0, width, height);
-      if (drawAmbient) drawAmbient(ctx, width, height, elapsed);
-      else drawSky(elapsed);
+      if (previousAmbient) drawAnimation(previousAmbient, now, 1 - blend);
+      drawAnimation(ambient, now, blend);
     }
     frameId = requestAnimationFrame(frame);
   }
@@ -123,9 +135,11 @@ export function createSceneryAnimation(canvas) {
     cancelAnimationFrame(frameId);
     frameId = 0;
     ctx.clearRect(0, 0, width, height);
-    if (startedAt === null || !width || !height) return;
-    if (reducedMotion.matches) drawAmbient?.(ctx, width, height, 0);
-    else {
+    if (!ambient || !width || !height) return;
+    if (reducedMotion.matches) {
+      previousAmbient = null;
+      ambient.painter?.(ctx, width, height, 0);
+    } else {
       lastPaint = -Infinity;
       frame(performance.now());
     }
@@ -145,14 +159,15 @@ export function createSceneryAnimation(canvas) {
   reducedMotion.addEventListener('change', syncMotion);
 
   return {
-    start(painter = null) {
-      if (startedAt !== null && drawAmbient === painter) return;
-      drawAmbient = painter;
-      startedAt = performance.now();
+    start(painter = null, transitionAt = null) {
+      if (ambient?.painter === painter) return;
+      previousAmbient = transitionAt === null ? null : ambient;
+      ambient = { painter, startedAt: transitionAt ?? performance.now() };
       syncMotion();
     },
     stop() {
-      startedAt = null;
+      ambient = null;
+      previousAmbient = null;
       syncMotion();
     }
   };

@@ -232,6 +232,13 @@ export const winterScenes = [
   }
 ];
 
+const sceneryFadeDuration = 2000;
+
+export function sceneryFadeProgress(now, startedAt) {
+  const progress = Math.max(0, Math.min(1, (now - startedAt) / sceneryFadeDuration));
+  return progress * progress * (3 - 2 * progress);
+}
+
 export function winterLandscape(ctx, w, h, ground, scene) {
   const random = seededRandom(scene.seed);
   const horizon = ground - h * .1;
