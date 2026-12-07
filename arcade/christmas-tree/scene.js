@@ -69,12 +69,12 @@ const bulbColors = [
   ['#c6ffc0', '#62e580ab'], ['#e3bbff', '#b588ffb0'], ['#ffca9a', '#ff8d55ab']
 ];
 
-function garland(ctx, [, y, width, tilt, dip], strand, progress) {
+function garland(ctx, [, y, width, tilt, dip], strand, progress, onLightBackground = false) {
   ctx.beginPath();
   ctx.moveTo(-width, y);
   ctx.quadraticCurveTo(0, y + dip * 2, width, y + tilt);
   ctx.lineWidth = 1.6;
-  ctx.strokeStyle = '#cfc08d82';
+  ctx.strokeStyle = onLightBackground ? '#36534b' : '#cfc08d82';
   ctx.stroke();
 
   const bulbIntervals = Math.round(width / 6.5);
@@ -85,8 +85,10 @@ function garland(ctx, [, y, width, tilt, dip], strand, progress) {
     const bulbY = y + 4 * (1 - t) * t * dip + t * t * tilt;
     const [light, halo] = bulbColors[(i + 2 * strand) % bulbColors.length];
     const shine = Math.max(0, 1 - Math.abs(t - wave) / .15);
-    glow(ctx, x, bulbY, 16 + 13 * shine, halo);
-    disc(ctx, x, bulbY, 3.9 + 1.9 * shine, light);
+    const bulbRadius = 3.9 + 1.9 * shine;
+    if (onLightBackground) disc(ctx, x, bulbY, bulbRadius + .65, '#445469');
+    else glow(ctx, x, bulbY, 16 + 13 * shine, halo);
+    disc(ctx, x, bulbY, bulbRadius, light);
     disc(ctx, x - .5, bulbY - .7, 1.55 + shine, '#fffef2');
   }
 }
@@ -98,9 +100,9 @@ const baubleColors = [
   ['#fde6ff', '#d8a9fa', '#a060b9', '#623676', '#e4a2ff80']
 ];
 
-function bauble(ctx, [x, y], index) {
+function bauble(ctx, [x, y], index, _progress, onLightBackground = false) {
   const [shine, light, color, shade, halo] = baubleColors[index % baubleColors.length];
-  glow(ctx, x, y, 23, halo);
+  if (!onLightBackground) glow(ctx, x, y, 23, halo);
   const glass = ctx.createRadialGradient(x - 4, y - 5, 1, x + 1, y + 3, 15);
   glass.addColorStop(0, shine);
   glass.addColorStop(.27, light);
@@ -163,9 +165,9 @@ function icicle(ctx, [x, y, angle], _index, progress) {
   ctx.stroke();
 }
 
-function lantern(ctx, [x, y], _index, progress) {
+function lantern(ctx, [x, y], _index, progress, onLightBackground = false) {
   ctx.translate(x, y);
-  glow(ctx, 0, 0, 38 + 14 * (1 - progress), '#ffbb678e');
+  if (!onLightBackground) glow(ctx, 0, 0, 38 + 14 * (1 - progress), '#ffbb678e');
   ctx.strokeStyle = '#fad596';
   ctx.lineWidth = 2.2;
   ctx.beginPath();
@@ -217,10 +219,10 @@ function candyCane(ctx, [x, y, angle]) {
   ctx.stroke();
 }
 
-function snowflake(ctx, [x, y]) {
-  glow(ctx, x, y, 25, '#b4ebff90');
+function snowflake(ctx, [x, y], _index, _progress, onLightBackground = false) {
+  if (!onLightBackground) glow(ctx, x, y, 25, '#b4ebff90');
   ctx.translate(x, y);
-  ctx.strokeStyle = '#d7f7ff';
+  ctx.strokeStyle = onLightBackground ? '#25618a' : '#d7f7ff';
   ctx.lineCap = 'round';
   ctx.lineWidth = 2;
   for (let i = 0; i < 6; i++) {
@@ -356,7 +358,7 @@ export function drawDecorationPreview(canvas, type) {
   const { zoom, position = [0, 0] } = group.tile;
   const scale = canvas.width / 96 * zoom;
   ctx.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2);
-  group.draw(ctx, position, 0, 1);
+  group.draw(ctx, position, 0, 1, true);
 }
 
 function glint(ctx, x, y, size) {

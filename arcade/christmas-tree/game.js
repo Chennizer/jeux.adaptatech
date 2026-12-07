@@ -62,6 +62,7 @@ const intro = document.getElementById('control-panel-instructions');
 const dwellSettings = document.getElementById('dwell-settings');
 const dwellTime = document.getElementById('dwell-time');
 const dwellValue = document.getElementById('dwell-value');
+const tileSizeSettings = document.getElementById('tile-size-settings');
 const challengeSettings = document.getElementById('challenge-settings');
 const modeDescription = document.getElementById('mode-description');
 const game = document.getElementById('game-screen');
@@ -149,6 +150,8 @@ function updateModeSettings() {
   intro.hidden = !free || gaze;
   dwellSettings.hidden = !gaze;
   dwellTime.disabled = !gaze;
+  tileSizeSettings.hidden = !gaze;
+  tileSizeSettings.disabled = !gaze;
   updateDwellValue();
   challengeSettings.hidden = free;
   challengeSettings.disabled = free;
@@ -273,6 +276,7 @@ function startGame() {
   results.close();
   game.append(gazePointer);
   game.classList.toggle('eyegaze-mode', gaze);
+  game.dataset.tileSize = gaze ? form.elements.tileSize.value : 'small';
   decorationPicker.hidden = !gaze;
   for (const tile of decorationTiles) {
     const indicators = tile.querySelector('.decoration-progress');
