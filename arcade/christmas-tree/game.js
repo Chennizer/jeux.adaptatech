@@ -1,5 +1,6 @@
 import { createGameAudio } from './audio.js';
-import { createTreeScene, decorationCount, finaleDuration } from './scene.js';
+import { createDwellSelection } from './gaze.js';
+import { createTreeScene, decorationCount, drawDecorationPreview, finaleDuration } from './scene.js';
 import { winterScenes } from './scenery.js';
 import { createSceneryAnimation } from './sky.js';
 
@@ -8,28 +9,34 @@ const copy = {
     time: value => `${value} s`,
     lit: (step, individual) => `${individual ? 'Decoration' : 'Section'} ${step} lit up.`,
     freeInstructions: 'Decorate the tree at your own pace. Each press reveals one decoration.',
+    gazeInstructions: 'Look at a tile until it fills red to add that decoration.',
+    gazeLit: (name, step) => `${name}. Decoration ${step} lit up.`,
     challengeInstructions: 'Light up the tree as quickly as you can.',
     complete: 'Tree complete',
     finished: 'Time is up',
-    summary: presses => `${presses} ${presses === 1 ? 'press' : 'presses'}`
+    summary: (count, gaze) => `${count} ${gaze ? (count === 1 ? 'selection' : 'selections') : (count === 1 ? 'press' : 'presses')}`
   },
   fr: {
     time: value => `${value} s`,
     lit: (step, individual) => individual ? `Décoration ${step} allumée.` : `Section ${step} du sapin allumée.`,
     freeInstructions: 'Décore le sapin à ton rythme. Chaque pression fait apparaître une décoration.',
+    gazeInstructions: 'Regarde une tuile jusqu’à ce qu’elle devienne rouge pour ajouter cette décoration.',
+    gazeLit: (name, step) => `${name}. Décoration ${step} allumée.`,
     challengeInstructions: 'Allume le sapin le plus rapidement possible.',
     complete: 'Sapin décoré',
     finished: 'Temps écoulé',
-    summary: presses => `${presses} ${presses === 1 ? 'pression' : 'pressions'}`
+    summary: (count, gaze) => `${count} ${gaze ? 'choix' : (count === 1 ? 'pression' : 'pressions')}`
   },
   ja: {
     time: value => `${value}秒`,
     lit: step => `${step} 番目の飾りが光ったよ。`,
     freeInstructions: '自分のペースでツリーを飾ろう。押すたびに飾りが一つずつ出てくるよ。',
+    gazeInstructions: 'タイルが赤くなるまで見つめて、飾りを付けよう。',
+    gazeLit: (name, step) => `${name}。${step} 番目の飾りが光ったよ。`,
     challengeInstructions: 'できるだけ早くツリーを光らせよう。',
     complete: 'ツリーのかざりつけ完了',
     finished: '時間切れ',
-    summary: presses => `押した回数 ${presses}`
+    summary: (count, gaze) => `${gaze ? '選んだ回数' : '押した回数'} ${count}`
   }
 };
 
@@ -45,9 +52,14 @@ const menu = document.getElementById('control-panel');
 const form = document.getElementById('game-menu');
 const startButton = document.getElementById('control-panel-start-button');
 const intro = document.getElementById('control-panel-instructions');
+const dwellSettings = document.getElementById('dwell-settings');
+const dwellTime = document.getElementById('dwell-time');
+const dwellValue = document.getElementById('dwell-value');
 const challengeSettings = document.getElementById('challenge-settings');
 const modeDescription = document.getElementById('mode-description');
 const game = document.getElementById('game-screen');
+const decorationPicker = document.getElementById('decoration-picker');
+const decorationTiles = [...decorationPicker.querySelectorAll('[data-decoration]')];
 const decorationStatus = document.getElementById('decoration-status');
 const challengeHud = document.getElementById('challenge-hud');
 const remainingTime = document.getElementById('remaining-time');
@@ -62,13 +74,21 @@ const menuScene = createTreeScene(document.getElementById('menu-scene'), { fully
 const tree = createTreeScene(document.getElementById('play-scene'), { skyClearance: .16 });
 const sceneryAnimation = createSceneryAnimation(document.getElementById('sky-animation'));
 const audio = createGameAudio(document.getElementById('tree-music'));
+const dwellSelection = createDwellSelection([...decorationTiles, replayButton], tile => {
+  if (tile === replayButton) replayButton.click();
+  else activateScene(tile);
+});
+
+for (const tile of decorationTiles) {
+  drawDecorationPreview(tile.querySelector('canvas'), tile.dataset.decoration);
+}
 
 let screen = 'menu';
 let attempt;
 let clockId;
 let phaseTimeoutId;
 let sceneryIntervalId;
-let sessionBestTime = Infinity;
+const sessionBestTimes = new Map();
 let gameWasFullscreen = false;
 let sceneryQueue = shuffleScenery();
 menuScene.setScenery(sceneryQueue[0]);
@@ -102,13 +122,28 @@ function selectedMode() {
   return form.elements.playMode.value === 'challenge' ? form.elements.difficulty.value : 'free';
 }
 
+function gazeSelected() {
+  return form.elements.inputMode.value === 'eyegaze';
+}
+
+function updateDwellValue() {
+  const label = formatTime(dwellTime.valueAsNumber * 10);
+  dwellValue.textContent = label;
+  dwellTime.setAttribute('aria-valuetext', label);
+}
+
 function updateModeSettings() {
   const free = selectedMode() === 'free';
+  const gaze = gazeSelected();
   const message = copy[language()];
-  intro.hidden = !free;
+  intro.hidden = !free || gaze;
+  dwellSettings.hidden = !gaze;
+  dwellTime.disabled = !gaze;
+  updateDwellValue();
   challengeSettings.hidden = free;
   challengeSettings.disabled = free;
-  modeDescription.textContent = free ? message.freeInstructions : message.challengeInstructions;
+  const freeInstructions = gaze ? message.gazeInstructions : message.freeInstructions;
+  modeDescription.textContent = free ? freeInstructions : message.challengeInstructions;
 }
 
 function formatTime(tenths) {
@@ -120,11 +155,17 @@ function formatTime(tenths) {
   return copy[lang].time(number);
 }
 
+function recordKey() {
+  return attempt.gaze ? `${bestStorageKey}:eyegaze:${attempt.dwellDuration}` : bestStorageKey;
+}
+
 function readBestTime() {
+  const key = recordKey();
+  const sessionBestTime = sessionBestTimes.get(key) ?? Infinity;
   try {
-    const saved = JSON.parse(localStorage.getItem(bestStorageKey));
-    if (saved?.points === playModes.hard.sections && Number.isInteger(saved.clearTime) &&
-        saved.clearTime >= 0 && saved.clearTime <= playModes.hard.seconds * 10) {
+    const saved = JSON.parse(localStorage.getItem(key));
+    if (saved?.points === attempt.sections && Number.isInteger(saved.clearTime) &&
+        saved.clearTime >= 0 && saved.clearTime <= attempt.seconds * 10) {
       return Math.min(saved.clearTime, sessionBestTime);
     }
   } catch {
@@ -134,9 +175,10 @@ function readBestTime() {
 }
 
 function writeBestTime(clearTime) {
-  sessionBestTime = clearTime;
+  const key = recordKey();
+  sessionBestTimes.set(key, clearTime);
   try {
-    localStorage.setItem(bestStorageKey, JSON.stringify({ points: playModes.hard.sections, clearTime }));
+    localStorage.setItem(key, JSON.stringify({ points: attempt.sections, clearTime }));
   } catch {
     // Keep the record for the current page visit.
   }
@@ -187,7 +229,11 @@ function handleFullscreenChange() {
 function startGame() {
   const enteringGame = screen === 'menu';
   const mode = selectedMode();
-  const { sections, fadeSeconds, seconds } = playModes[mode];
+  const gaze = gazeSelected();
+  const dwellDuration = Math.round(dwellTime.valueAsNumber * 1000);
+  const { sections, fadeSeconds, seconds: timeLimit } = playModes[mode];
+  // The timed challenge gives gaze players the same time to move between targets.
+  const seconds = gaze && timeLimit ? timeLimit + Math.ceil((sections - 1) * dwellDuration / 1000) : timeLimit;
   clearInterval(clockId);
   clearTimeout(phaseTimeoutId);
   clearInterval(sceneryIntervalId);
@@ -195,6 +241,8 @@ function startGame() {
     sections,
     seconds,
     individual: mode === 'free',
+    gaze,
+    dwellDuration,
     decorationDuration: fadeSeconds * 1000,
     startedAt: null,
     deadline: null,
@@ -204,7 +252,16 @@ function startGame() {
   screen = 'play';
   menu.hidden = true;
   results.close();
+  game.classList.toggle('eyegaze-mode', gaze);
+  decorationPicker.hidden = !gaze;
   game.hidden = false;
+  if (gaze) {
+    game.removeAttribute('aria-keyshortcuts');
+    dwellSelection.enable(decorationTiles, dwellDuration);
+  } else {
+    game.setAttribute('aria-keyshortcuts', 'Space');
+    dwellSelection.disable();
+  }
   challengeHud.hidden = seconds === 0;
   decorationStatus.textContent = '';
   if (seconds) {
@@ -226,6 +283,7 @@ function showMenu() {
   clearTimeout(phaseTimeoutId);
   clearInterval(sceneryIntervalId);
   screen = 'menu';
+  dwellSelection.disable();
   results.close();
   audio.stop();
   sceneryAnimation.stop();
@@ -242,13 +300,15 @@ function showResults(clearTime) {
   const complete = clearTime !== null;
   const message = copy[language()];
   resultsTitle.textContent = complete ? message.complete : message.finished;
-  resultsSummary.textContent = complete ? formatTime(clearTime) : message.summary(attempt.presses);
+  resultsSummary.textContent = complete ? formatTime(clearTime) : message.summary(attempt.presses, attempt.gaze);
   resultsSummary.classList.toggle('elapsed', complete);
   results.showModal();
+  if (attempt.gaze) dwellSelection.enable([replayButton], attempt.dwellDuration);
 }
 
 function finishRun(complete, now) {
   clearInterval(clockId);
+  dwellSelection.disable();
   challengeHud.hidden = true;
 
   if (!complete) {
@@ -263,8 +323,8 @@ function finishRun(complete, now) {
   phaseTimeoutId = setTimeout(() => showResults(clearTime), finaleDuration);
 }
 
-function activateScene() {
-  if (screen !== 'play') return;
+function activateScene(tile) {
+  if (screen !== 'play' || attempt.gaze !== Boolean(tile)) return;
   const now = performance.now();
   if (attempt.deadline !== null && now >= attempt.deadline) {
     finishRun(false);
@@ -273,9 +333,13 @@ function activateScene() {
   audio.playSwitchSound();
 
   const section = attempt.presses % attempt.sections;
-  tree.lightSection(section, attempt.sections, now, attempt.decorationDuration);
+  if (tile) tree.lightDecoration(tile.dataset.decoration, now, attempt.decorationDuration);
+  else tree.lightSection(section, attempt.sections, now, attempt.decorationDuration);
   attempt.presses++;
-  decorationStatus.textContent = copy[language()].lit(section + 1, attempt.individual);
+  const message = copy[language()];
+  decorationStatus.textContent = tile
+    ? message.gazeLit(tile.querySelector('.decoration-label').textContent, attempt.presses)
+    : message.lit(section + 1, attempt.individual);
   if (attempt.individual) return;
 
   if (attempt.startedAt === null) {
@@ -299,6 +363,7 @@ form.addEventListener('submit', event => {
 });
 document.addEventListener('DOMContentLoaded', updateModeSettings);
 form.addEventListener('change', updateModeSettings);
+dwellTime.addEventListener('input', updateDwellValue);
 document.getElementById('language-toggle').addEventListener('click', () => {
   toggleLanguage();
   updateModeSettings();

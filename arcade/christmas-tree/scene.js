@@ -289,6 +289,7 @@ function star(ctx, [, y], _index, progress) {
 const decorationGroups = [
   {
     draw: garland,
+    tile: { type: 'lights', zoom: 1, position: [0, -9, 33, -3, 15] },
     positions: [[0, 246, 112, -14, 26], [0, 106, 42, -5, 18], [0, 366, 172, -9, 27],
       [0, 172, 76, 14, 21], [0, 317, 150, 11, 27], [0, 67, 22, 2, 9]]
   },
@@ -299,6 +300,7 @@ const decorationGroups = [
   },
   {
     draw: bauble,
+    tile: { type: 'baubles', zoom: 2.1 },
     positions: [[-16, 79], [35, 136], [-46, 158], [70, 207], [-77, 214], [22, 226], [-96, 293],
       [52, 283], [115, 306], [-145, 351], [-30, 362], [73, 374], [144, 350]],
     motion: { swing: .1, rise: 5, size: .22, sparks: '#ffe1a7', radius: 28 }
@@ -315,11 +317,13 @@ const decorationGroups = [
   },
   {
     draw: lantern,
+    tile: { type: 'lanterns', zoom: 1.65, position: [0, 3] },
     positions: [[-31, 195], [31, 301], [-59, 325], [115, 355]],
     motion: { swing: .21, rise: 5, size: .09, sparks: '#ffd384', radius: 27 }
   },
   {
     draw: snowflake,
+    tile: { type: 'snowflakes', zoom: 2.3 },
     positions: [[-5, 137], [9, 186], [-87, 258], [83, 262], [-11, 287], [-76, 345], [36, 361], [158, 374]],
     motion: { swing: .19, rise: 18, size: .15, sparks: '#c3edff', radius: 27 }
   },
@@ -337,11 +341,23 @@ const decorationGroups = [
 
 const decorations = decorationGroups.flatMap(group =>
   group.positions.map((position, index) => ({ group, position, index })));
+const gazeDecorations = new Map(decorationGroups.filter(group => group.tile).map(group =>
+  [group.tile.type, decorations.filter(decoration => decoration.group === group)]));
 const lightingOrder = [...decorations].sort((a, b) => b.position[1] - a.position[1]);
 // Give Free Play a clear first response in the middle of the tree.
 const [openingGarland] = decorations;
 const individualOrder = [openingGarland, ...lightingOrder.filter(decoration => decoration !== openingGarland)];
 export const decorationCount = decorations.length;
+
+export function drawDecorationPreview(canvas, type) {
+  const group = gazeDecorations.get(type)?.[0].group;
+  if (!group) return;
+  const ctx = canvas.getContext('2d');
+  const { zoom, position = [0, 0] } = group.tile;
+  const scale = canvas.width / 96 * zoom;
+  ctx.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2);
+  group.draw(ctx, position, 0, 1);
+}
 
 function glint(ctx, x, y, size) {
   const curve = size * .14;
@@ -541,6 +557,7 @@ export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } =
   const ctx = canvas.getContext('2d');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const visible = new Map();
+  const gazePositions = new Map();
   let backdrop = { scenery: winterScenes[0], canvas: document.createElement('canvas') };
   let previousBackdrop = null;
   let fadeStartedAt = null;
@@ -676,6 +693,19 @@ export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } =
   observer.observe(canvas);
   reducedMotion.addEventListener('change', redraw);
 
+  function lightDecorations(selection, now, duration) {
+    highlighted = new Set(selection);
+    for (const decoration of highlighted) {
+      const stillLit = now < (visible.get(decoration)?.fadeAt ?? 0);
+      visible.set(decoration, {
+        revealedAt: now,
+        fadeAt: now + duration,
+        initialOpacity: stillLit ? 1 : .8
+      });
+    }
+    redraw();
+  }
+
   return {
     setScenery(next, transitionAt = null) {
       if (next === backdrop.scenery) return;
@@ -689,16 +719,14 @@ export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } =
       const order = count === decorationCount ? individualOrder : lightingOrder;
       const first = Math.floor(section * decorationCount / count);
       const end = Math.floor((section + 1) * decorationCount / count);
-      highlighted = new Set(order.slice(first, end));
-      for (const decoration of highlighted) {
-        const stillLit = now < (visible.get(decoration)?.fadeAt ?? 0);
-        visible.set(decoration, {
-          revealedAt: now,
-          fadeAt: now + duration,
-          initialOpacity: stillLit ? 1 : .8
-        });
-      }
-      redraw();
+      lightDecorations(order.slice(first, end), now, duration);
+    },
+    lightDecoration(type, now, duration) {
+      const choices = gazeDecorations.get(type);
+      if (!choices) return;
+      const index = gazePositions.get(type) ?? 0;
+      lightDecorations([choices[index]], now, duration);
+      gazePositions.set(type, (index + 1) % choices.length);
     },
     celebrate(now) {
       finaleStartedAt = now;
@@ -712,6 +740,7 @@ export function createTreeScene(canvas, { fullyLit = false, skyClearance = 0 } =
       finaleStartedAt = null;
       previousBackdrop = null;
       visible.clear();
+      gazePositions.clear();
       highlighted.clear();
       redraw();
     }
