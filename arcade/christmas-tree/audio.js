@@ -11,8 +11,6 @@ const musicTracks = [
 const switchSounds = [
   { path: '../../sounds/space/twinklingstar1.mp3', offset: .13, gain: .43 },
   { path: '../../sounds/space/twinklingstar2.mp3', offset: .18, gain: .41 },
-  { path: '../../sounds/space/twinklingstar3.mp3', offset: 0, gain: .31 },
-  { path: '../../sounds/space/twinklingstar4.mp3', offset: 0, gain: .31 },
   { path: '../../sounds/snowflake.mp3', offset: .045, gain: .94 }
 ];
 
@@ -97,33 +95,26 @@ export function createGameAudio(music) {
       stopSwitchSound();
 
       let ready = clips.filter(clip => clip.buffer);
+      if (!ready.length) return;
       if (ready.length > 1) ready = ready.filter(clip => clip !== lastClip);
       const clip = ready[Math.floor(Math.random() * ready.length)];
       const now = context.currentTime;
-      const source = clip ? context.createBufferSource() : context.createOscillator();
+      const source = context.createBufferSource();
       const envelope = context.createGain();
       const voice = { source, envelope };
       switchVoice = voice;
+      source.buffer = clip.buffer;
       source.connect(envelope).connect(context.destination);
       envelope.gain.setValueAtTime(.0001, now);
-      envelope.gain.linearRampToValueAtTime(clip?.gain ?? .095, now + .008);
+      envelope.gain.linearRampToValueAtTime(clip.gain, now + .008);
       source.onended = () => {
         source.disconnect();
         envelope.disconnect();
         if (switchVoice === voice) switchVoice = undefined;
       };
 
-      if (clip) {
-        lastClip = clip;
-        source.buffer = clip.buffer;
-        source.start(now, clip.offset);
-      } else {
-        // Give immediate feedback while the recordings load.
-        source.frequency.value = 1046.5;
-        envelope.gain.exponentialRampToValueAtTime(.0001, now + .21);
-        source.start(now);
-        source.stop(now + .21);
-      }
+      lastClip = clip;
+      source.start(now, clip.offset);
     }
   };
 }
