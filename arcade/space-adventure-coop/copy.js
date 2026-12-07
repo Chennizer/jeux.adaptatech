@@ -1,7 +1,7 @@
 export const copy = {
   fr: {
-    loading: 'Chargement…', ready: 'Prêt', cancel: 'Annuler', waiting: 'Partage le code ou le lien avec le deuxième joueur.',
-    absent: 'En attente', connected: 'Connecté', you: 'toi', switch: 'Switch', gaze: 'Eyegaze',
+    loading: 'Chargement…', ready: 'Prêt', cancel: 'Annuler', waiting: 'En attente de l’autre joueur…',
+    waitingReady: 'En attente que l’autre joueur soit prêt…',
     blue: 'Guardian Switch', red: 'Crimson Gaze', code: 'Code de la salle', link: 'Lien d’invitation',
     copied: 'Copié.', manual: 'Copie la valeur sélectionnée.', invalid: 'Saisis le code à quatre caractères.',
     missing: 'Cette salle a expiré ou n’existe pas.', full: 'Cette salle est complète.',
@@ -11,11 +11,17 @@ export const copy = {
     idle: 'La salle a été fermée après une période d’inactivité.',
     'reconnect-expired': 'La salle a fermé. Le délai de reconnexion est dépassé.',
     idleRound: 'La partie s’est terminée après deux minutes sans action.',
+    versusUnavailable: 'Le serveur doit être mis à jour pour créer une salle Versus.', blueShort: 'Bleu', redShort: 'Rouge',
+    timeLeft: time => `Temps restant ${time}`,
+    kills: (name, count) => `${name} · ${count} ${count === 1 ? 'ennemi abattu' : 'ennemis abattus'}`,
+    winner: name => `${name} remporte la partie !`,
+    tie: 'Égalité !',
+    leftRound: 'La partie s’est terminée après le départ d’un joueur.',
     retry: 'Rejouer', retryWaiting: 'En attente du deuxième joueur pour rejouer.'
   },
   en: {
-    loading: 'Loading…', ready: 'Ready', cancel: 'Cancel', waiting: 'Share the code or invite link with your partner.',
-    absent: 'Waiting to join', connected: 'Connected', you: 'you', switch: 'Switch', gaze: 'Eye gaze',
+    loading: 'Loading…', ready: 'Ready', cancel: 'Cancel', waiting: 'Waiting for the other player to join…',
+    waitingReady: 'Waiting for the other player to ready up…',
     blue: 'Guardian Switch', red: 'Crimson Gaze', code: 'Room code', link: 'Invite link',
     copied: 'Copied.', manual: 'Copy the selected value.', invalid: 'Enter the four-character room code.',
     missing: 'This room has expired or does not exist.', full: 'This room is full.',
@@ -25,11 +31,17 @@ export const copy = {
     idle: 'The room closed after a period of inactivity.',
     'reconnect-expired': 'The room closed when the reconnect window ended.',
     idleRound: 'The round ended after two minutes without input.',
+    versusUnavailable: 'The server needs an update to host a Versus room.', blueShort: 'Blue', redShort: 'Red',
+    timeLeft: time => `Time left ${time}`,
+    kills: (name, count) => `${name} · ${count} ${count === 1 ? 'kill' : 'kills'}`,
+    winner: name => `${name} wins!`,
+    tie: 'Tie!',
+    leftRound: 'The round ended when a player left.',
     retry: 'Play again', retryWaiting: 'Waiting for your partner to play again.'
   },
   ja: {
-    loading: '読み込み中…', ready: '準備完了', cancel: '取り消す', waiting: 'コードか招待リンクを相手に共有してください。',
-    absent: '参加待ち', connected: '接続済み', you: 'あなた', switch: 'スイッチ', gaze: '視線',
+    loading: '読み込み中…', ready: '準備完了', cancel: '取り消す', waiting: '相手の参加を待っています…',
+    waitingReady: '相手の準備を待っています…',
     blue: 'ガーディアン・スイッチ', red: 'クリムゾン・ゲイズ', code: 'ルームコード', link: '招待リンク',
     copied: 'コピーしました。', manual: '選択した内容をコピーしてください。', invalid: '4文字のルームコードを入力してください。',
     missing: 'このルームは期限切れか、存在しません。', full: 'このルームは満員です。',
@@ -39,6 +51,12 @@ export const copy = {
     idle: '操作がしばらくなかったため、ルームを閉じました。',
     'reconnect-expired': '再接続の制限時間を過ぎたため、ルームを閉じました。',
     idleRound: '2分間操作がなかったため、ラウンドを終了しました。',
+    versusUnavailable: '対戦ルームを作るにはサーバーの更新が必要です。', blueShort: '青', redShort: '赤',
+    timeLeft: time => `残り時間 ${time}`,
+    kills: (name, count) => `${name} · ${count}機撃破`,
+    winner: name => `${name}の勝利！`,
+    tie: '引き分け！',
+    leftRound: 'プレイヤーが退出したため、ラウンドは終了しました。',
     retry: 'もう一度', retryWaiting: '相手の準備を待っています。'
   }
 };
