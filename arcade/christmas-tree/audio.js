@@ -6,7 +6,7 @@ const musicTracks = [
   '../../songs/christmas/christmas2.mp3',
   '../../songs/christmas/christmas3.mp3'
 ];
-
+ 
 // Sons de la switch. Le décalage retire le silence au début de certaines pistes.
 const switchSounds = [
   { path: '../../sounds/space/twinklingstar1.mp3', offset: .13, gain: .43 },
