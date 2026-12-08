@@ -2,9 +2,9 @@
 // Les chemins sont relatifs à arcade/christmas-tree/index.html.
 // La dernière piste est suivie de la première.
 const musicTracks = [
-  '../../songs/zenitude/v5calmmusic3.mp3',
-  '../../songs/zenitude/v5calmmusic1.mp3',
-  '../../songs/zenitude/v5calmmusic2.mp3'
+  '../../songs/christmas/christmas1.mp3',
+  '../../songs/christmas/christmas2.mp3',
+  '../../songs/christmas/christmas3.mp3'
 ];
 
 // Sons de la switch. Le décalage retire le silence au début de certaines pistes.
