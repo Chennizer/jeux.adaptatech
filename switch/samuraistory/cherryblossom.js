@@ -334,7 +334,6 @@ function createCherry() {
     active = true;
     paused = false;
     if (overlay) overlay.style.display = 'none';
-    canvas.style.cursor = 'default';
     resize();
     if (swirling) startSwirl();
     window.addEventListener('resize', resize);

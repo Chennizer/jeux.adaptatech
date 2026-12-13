@@ -16,7 +16,6 @@
   ];
   const hasMovie = new Set([1, 3, 5, 7, 9, 11]);
   const brush = $('brushPrompt');
-  const cursor = $('chiCursor');
   const backTarget = $('previousButton');
   const statLabels = {cherry: 'flowers', meditation: 'impacts', lamp: 'lanterns'};
   let route, index, config, score, track;
@@ -204,7 +203,6 @@
     function movie() {
       prompt('watching', null);
       if (hasMovie.has(number) && !config.reducedMotion) {
-        cursor.hidden = true;
         video.hidden = false;
         video.volume = .35;
         playMedia(video, '../../animations/samurai/scene' + number + '.mp4', next);
@@ -265,7 +263,6 @@
   }
 
   function startGame(game) {
-    cursor.hidden = true;
     message.hidden = true;
     backTarget.hidden = true;
     action.removeAttribute('aria-describedby');
@@ -361,7 +358,6 @@
   }
   function openPage(pageIndex) {
     cleanPage();
-    cursor.hidden = true;
     index = pageIndex;
     const page = current();
     const isScene = typeof page === 'number';
@@ -393,6 +389,29 @@
     action.focus({preventScroll:true});
   }
 
+  const fullscreenElement = () => document.fullscreenElement || document.webkitFullscreenElement;
+  let ownsFullscreen = false;
+
+  // Request directly from the start gesture, without delaying audio or play.
+  async function enterFullscreen() {
+    const root = document.documentElement;
+    const request = root.requestFullscreen || root.webkitRequestFullscreen;
+    if (!request || fullscreenElement()) return;
+    try {
+      await request.call(root);
+      ownsFullscreen = true;
+      if (!isPlaying()) leaveFullscreen();
+    } catch { /* Embedded browsers can restrict fullscreen. Keep playing. */ }
+  }
+
+  async function leaveFullscreen() {
+    if (!ownsFullscreen) return;
+    ownsFullscreen = false;
+    if (fullscreenElement() !== document.documentElement) return;
+    const exit = document.exitFullscreen || document.webkitExitFullscreen;
+    try { await exit?.call(document); } catch { /* The browser may already be exiting. */ }
+  }
+
   function start() {
     if (isPlaying()) return;
     unlockSound();
@@ -403,6 +422,7 @@
     track = 4;
     $('landing').hidden = true;
     player.hidden = false;
+    enterFullscreen();
     resetScan();
     playMusic();
     openPage(0);
@@ -414,6 +434,7 @@
     music.pause();
     cleanPage();
     player.hidden = true;
+    leaveFullscreen();
     $('landing').hidden = false;
     $('startJourneyButton').focus({preventScroll:true});
     resetScan();
@@ -439,7 +460,6 @@
   function pause() {
     if (!isPlaying() || paused || !current()) return;
     paused = true;
-    cursor.hidden = true;
     silencePrompt();
     playingMedia?.pause();
     music.pause();
@@ -512,7 +532,6 @@
       event.key === ' ' ? 'Space' : event.key.length === 1 ? 'Key' + event.key.toUpperCase() : event.key;
   }
   document.addEventListener('keydown', event => {
-    cursor.hidden = true;
     const code = physicalKey(event);
     if (event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
     if (code === 'Tab') {
@@ -585,18 +604,6 @@
     if (config.access === 'dual' && activeGame === 'cherry' && event.clientX >= innerWidth / 2) return 'secondary';
     return action.dataset.which;
   }
-  // The glow follows a mouse on the same pages as the eye-gaze story.
-  // Leave the system pointer visible for users with custom pointer settings.
-  player.addEventListener('pointermove', e => {
-    cursor.hidden = paused || config.reducedMotion || e.pointerType !== 'mouse' ||
-      e.target.closest('button') !== null || !video.hidden ||
-      (gameStep() && activeGame !== 'meditation') || !current();
-    if (!cursor.hidden) {
-      cursor.style.left = e.clientX + 'px';
-      cursor.style.top = e.clientY + 'px';
-    }
-  });
-  player.addEventListener('pointerleave', () => { cursor.hidden = true; });
   document.addEventListener('pointerdown', () => { keyboardNav = false; });
   player.addEventListener('pointerdown', e => {
     if (!e.isPrimary || e.button !== 0 || e.target.closest('#pauseButton, #previousButton') || paused) return;

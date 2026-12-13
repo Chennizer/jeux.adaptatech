@@ -79,8 +79,6 @@ function createLanterns() {
   const background = image('../../images/samuraikata/texte1.jpg');
   const closed = [1, 2].map(i => image(`../../images/samurai/closedlamp${i}.png`));
   const lit = [1, 2].map(i => image(`../../images/samurai/litlamp${i}.png`));
-  const chi = image('../../images/samurai/transparentchi.png');
-  const katana = image('../../images/samurai/katana.png');
   const lightSounds = [1, 2, 3].map(i => new Audio(`../../sounds/samurai/lamplit${i}.mp3`));
   const drawSound = new Audio('../../sounds/katana.mp3');
   const releaseSound = new Audio('../../sounds/blade.mp3');
@@ -359,37 +357,22 @@ function createLanterns() {
     ctx.restore();
   }
 
-  function focusCue(l, y, time) {
-    // The game places the original Chi/katana cursor at the current action.
-    // A two-tone outline also marks the selected position when scanning.
-    const scanning = options.access === 'step' || options.access === 'scan';
+  // Mark the selected lantern without drawing the eye-gaze cursors.
+  function focusCue(l, y) {
     const top = y - l.h*0.5;
     ctx.save();
-    if (scanning || !(phase === 'lit' ? katana : chi).naturalWidth) {
-      const width = Math.min(4, spacing*0.04);
-      const edge = Math.min(spacing*0.4, l.w*0.57);
-      const bottom = Math.min(y+l.h*0.5, H-width-1);
-      ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(l.x-edge, top, edge*2, bottom-top, Math.min(24,edge*0.5));
-      else ctx.rect(l.x-edge, top, edge*2, bottom-top);
-      ctx.strokeStyle = '#20160f';
-      ctx.lineWidth = width*2;
-      ctx.stroke();
-      ctx.strokeStyle = '#ffdd80';
-      ctx.lineWidth = width;
-      ctx.stroke();
-    }
-    ctx.shadowColor = 'rgba(0,0,0,0.55)';
-    ctx.shadowBlur = 6;
-    if (phase === 'closed' && chi.naturalWidth) {
-      const size = Math.min(96,spacing*0.74,H*0.18)*(1+0.05*Math.sin(time*2*Math.PI*0.8));
-      const cy = top - size*0.38;
-      glow(l.x, cy, size*0.75, 0.35, '180,255,255');
-      ctx.drawImage(chi, l.x-size/2, cy-size/2, size, size);
-    } else if (phase === 'lit' && katana.naturalWidth) {
-      const w = Math.min(124,spacing*0.9,(H-y-l.h/2)*1.4);
-      ctx.drawImage(katana, (l.x+l.anchorX)/2 - w/2, (H+y+l.h/2)/2 - w/3, w, w*2/3);
-    }
+    const width = Math.min(4, spacing*0.04);
+    const edge = Math.min(spacing*0.4, l.w*0.57);
+    const bottom = Math.min(y+l.h*0.5, H-width-1);
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(l.x-edge, top, edge*2, bottom-top, Math.min(24,edge*0.5));
+    else ctx.rect(l.x-edge, top, edge*2, bottom-top);
+    ctx.strokeStyle = '#20160f';
+    ctx.lineWidth = width*2;
+    ctx.stroke();
+    ctx.strokeStyle = '#ffdd80';
+    ctx.lineWidth = width;
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -437,7 +420,7 @@ function createLanterns() {
       const y = l.groundY + (l.restY-l.groundY)*lift;
       tether(l, y, time);
       drawLamp(l, l.x, y, illuminated, time);
-      if (focused) focusCue(l, y, time);
+      if (focused) focusCue(l, y);
     }
     drawFireflies(time);
   }
