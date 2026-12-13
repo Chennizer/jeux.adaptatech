@@ -124,9 +124,12 @@ function createMoon() {
     W = canvas.width = canvas.clientWidth || window.innerWidth;
     H = canvas.height = canvas.clientHeight || window.innerHeight;
     backgroundCount = -1;
-    // Center the painted moon on narrow screens so it remains visible.
-    moon.x = clamp(W - H * 0.25, W * 0.50, W * MOON_X_FRAC);
-    moon.y = H * MOON_Y_FRAC;
+    // Use the original centered cover crop where it keeps the moon visible.
+    // On tall or very wide screens, move the painting and impact together.
+    const aspect = bgImg.naturalWidth / bgImg.naturalHeight || 2584 / 1712;
+    const w = Math.max(W, H * aspect), h = Math.max(H, W / aspect);
+    moon.x = Math.min((W - w) / 2 + w * MOON_X_FRAC, Math.max(W * 0.5, W - H * 0.25));
+    moon.y = Math.max((H - h) / 2 + h * MOON_Y_FRAC, H * 0.18);
     if (!orb) return;
     if (orb.path) {
       positionFlight();
@@ -198,7 +201,7 @@ function createMoon() {
   }
 
   function fullRadius(){
-    return Math.min(140, H * 0.175, W * 0.22);
+    return Math.min(140, H * 0.20, W * 0.22);
   }
 
   function radiusFromCharge(o){
@@ -208,13 +211,13 @@ function createMoon() {
   // The player never has to find a new target after a launch.
   function positionOrb(){
     orb.cx = W * 0.32;
-    orb.cy = H * 0.65;
+    orb.cy = H * 0.70;
   }
 
   function positionFlight(){
     positionOrb();
     const from = { x: orb.cx, y: orb.cy };
-    const ctrl = { x: W * 0.45, y: H * 0.10 };
+    const ctrl = { x: from.x + (moon.x - from.x) * 0.35, y: moon.y - H * 0.34 };
     orb.path = makePathLUT(from, ctrl, moon);
     orb.trail.length = 0;
     orb.startR = radiusFromCharge(orb);
@@ -419,14 +422,16 @@ function createMoon() {
       ctx.lineWidth = Math.max(1, r*0.02*(1-k));
       ctx.stroke();
     }
-    // The watercolor starts nearly white. Give the orb a dark, stable edge.
-    ctx.globalAlpha = opacity;
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.strokeStyle = '#194065';
-    ctx.lineWidth = Math.max(2, r * 0.045);
-    ctx.beginPath();
-    ctx.arc(cx, cy, r * 1.01, 0, Math.PI * 2);
-    ctx.stroke();
+    // Preserve the soft edge of the original glowing orb by default.
+    if (options.outline) {
+      ctx.globalAlpha = opacity;
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = '#194065';
+      ctx.lineWidth = Math.max(2, r * 0.045);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 1.01, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     ctx.restore();
   }
@@ -661,7 +666,7 @@ function createMoon() {
     ctx.beginPath();
     ctx.arc(orb.cx, orb.cy, ringRadius, 0, 2 * Math.PI);
     ctx.stroke();
-    ctx.strokeStyle = '#ffe6a7';
+    ctx.strokeStyle = '#6ad1c9';
     ctx.lineWidth *= 0.62;
     ctx.beginPath();
     ctx.arc(orb.cx, orb.cy, ringRadius, start, start + 2 * Math.PI * orb.charge);
@@ -734,6 +739,7 @@ function createMoon() {
     if (started) return;
     options = {
       ...settings,
+      outline: settings.large || matchMedia('(prefers-contrast: more)').matches,
       chargeMode: settings.access === 'auto' ? 'tap' : settings.chargeMode,
       goal: Math.max(1, Math.round(Number(settings.goal) || COLOR_REVEAL_LAUNCHES)),
       holdMs: Math.max(1, Number(settings.holdMs) || 2000)

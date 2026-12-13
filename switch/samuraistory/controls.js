@@ -133,6 +133,25 @@ function buildSettings() {
   for (const key of ['guide', 'spoken', 'music', 'muted', 'large', 'reducedMotion']) field('displayOptions', key, 'check');
 }
 
+// Use the same three preview paintings and blossom layer as the eye-gaze menu.
+const previews = {story: 'boulediffuse', normal: 'luneattaqueboulechi', samurai: 'cerisier'};
+const nextLanguage = {en:'fr', fr:'ja', ja:'en'};
+function renderBlossoms() {
+  const blooms = document.createDocumentFragment();
+  for (let i = 0; i < 44; i++) {
+    const bloom = new Image();
+    bloom.src = '../../images/samurai/cherryblossom.png';
+    bloom.alt = '';
+    bloom.style.left = `${Math.random() * 90}%`;
+    bloom.style.top = `${Math.random() * 95}%`;
+    bloom.style.width = `${52 + Math.random() * 120}px`;
+    bloom.style.opacity = .2 + Math.random() * .4;
+    bloom.style.transform = `rotate(${Math.random() * 360}deg) scale(${.4 + Math.random() * .8})`;
+    blooms.appendChild(bloom);
+  }
+  $('menuBlossoms').replaceChildren(blooms);
+}
+
 function refresh() {
   document.documentElement.lang = lang;
   document.title = t('title') + ' · ' + t('series');
@@ -143,12 +162,14 @@ function refresh() {
     el.title = t(el.dataset.label);
     el.setAttribute('aria-label', el.title);
   });
-  $('language').textContent = {en:'EN', fr:'FR', ja:'日本語'}[lang];
+  $('language').textContent = {en:'EN', fr:'FR', ja:'日本語'}[nextLanguage[lang]];
   $('language').setAttribute('aria-label', t('lang') + ' · ' + $('language').textContent);
   $('credits').textContent = aboutText[lang];
   document.querySelectorAll('.modes button').forEach(el => el.setAttribute('aria-pressed', el.dataset.mode === settings.mode));
   const {access, mode, chargeMode, activity} = settings;
   const automatic = access === 'auto';
+  $('menuPreviewImage').src = '../../images/samuraikata/' + previews[mode] + '.jpg';
+  $('menuPreviewTitle').textContent = t(mode);
   $('accessSummary').textContent = t(access);
   $('startJourneyButton').querySelector('span').textContent = activity === 'full' ? t('start') : t(activity);
   $('modeDescription').textContent = t((automatic ? 'auto' : mode) + 'Hint');
@@ -239,6 +260,7 @@ function selectChoice(el) {
 }
 
 buildSettings();
+renderBlossoms();
 refresh();
 document.querySelectorAll('.modes button').forEach(button => {
   button.onclick = () => {
@@ -250,7 +272,7 @@ document.querySelectorAll('.modes button').forEach(button => {
   };
 });
 $('language').onclick = () => {
-  lang = {en:'fr', fr:'ja', ja:'en'}[lang];
+  lang = nextLanguage[lang];
   refresh();
 };
 $('reset').onclick = () => { Object.assign(settings, defaults()); refresh(); resetScan(); };

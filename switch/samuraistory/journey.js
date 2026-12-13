@@ -15,10 +15,12 @@
     1, 2, 3, 'cherry', 5, 6, 7, 'meditation', 9, 10, 11, 'lamp'
   ];
   const hasMovie = new Set([1, 3, 5, 7, 9, 11]);
-  const artwork = {cherry: 'cerisier', meditation: 'luneattaqueboulechi', lamp: 'texte1'};
+  const brush = $('brushPrompt');
+  const cursor = $('chiCursor');
+  const backTarget = $('previousButton');
   const statLabels = {cherry: 'flowers', meditation: 'impacts', lamp: 'lanterns'};
   let route, index, config, score, track;
-  let task, advance, playingMedia, paused, handsFree;
+  let task, advance, playingMedia, paused, handsFree, narrated;
   let api, activeGame, selectedSide, scanTime, lastState, closing;
   let tickId, lastFrame, idle;
   let held = null, lastUp = -Infinity;
@@ -28,7 +30,6 @@
   const after = (ms, run) => { task = {ms, run}; };
   const next = () => openPage(index + 1);
   const previous = () => openPage(Math.max(0, index - 1));
-  const symbol = name => action.querySelector('use').setAttribute('href', '#' + name);
   const key = which => keyName(config[which]);
   const gameStep = () => player.dataset.page === 'game' && !!api;
 
@@ -45,9 +46,12 @@
     $('actionText').textContent = text;
     $('keyCap').hidden = !ready || isAuto();
     $('keyCap').textContent = key(which);
-    $('paintBrush').hidden = name !== 'paint';
-    action.querySelector('svg').toggleAttribute('hidden', name === 'paint');
-    symbol(name === 'complete' ? 'check' : ready ? 'switchIcon' : 'flower');
+    if (!story.hidden) {
+      // Keep the text visible for silent reading or if recorded narration failed.
+      brush.hidden = name !== 'paint' || !narrated;
+      caption.classList.toggle('advanceable', ready);
+      caption.classList.toggle('concealed', !brush.hidden || name === 'wait' || name === 'watching');
+    }
     other.hidden = !second;
     if (second) {
       other.querySelector('span').textContent = second;
@@ -181,7 +185,11 @@
     if (config.muted) return textOnly();
     prompt('listen', null);
     playMedia(voice, '../../narration/samurai/scene' + current() + 'p' + part + suffix + '.mp3',
-      ok => ok ? done() : textOnly());
+      ok => {
+        if (part === 1) narrated = ok;
+        if (ok) done();
+        else textOnly();
+      });
   }
 
   function startScene(number) {
@@ -189,12 +197,14 @@
     const guided = config.mode === 'story' || isAuto() || config.muted;
     const count = route.slice(0, index + 1).filter(page => typeof page === 'number').length;
     $('progress').textContent = t('scene') + ' ' + count + ' / 9';
+    narrated = false;
     image.classList.remove('colored');
     image.src = pictures + 'scene' + number + (number === 3 ? '.jpeg' : '.jpg');
     displayCaption(first);
     function movie() {
       prompt('watching', null);
       if (hasMovie.has(number) && !config.reducedMotion) {
+        cursor.hidden = true;
         video.hidden = false;
         video.volume = .35;
         playMedia(video, '../../animations/samurai/scene' + number + '.mp4', next);
@@ -203,7 +213,7 @@
     function color() {
       image.classList.add('colored');
       prompt('wait', null);
-      after(config.reducedMotion ? 300 : 2000, () => {
+      after(config.reducedMotion ? 300 : 4950, () => {
         displayCaption(second);
         const finish = () => read(2, movie);
         if (guided || isAuto()) finish();
@@ -231,27 +241,33 @@
     return isAuto() ? t('autoHint') : hint;
   }
 
-  function showMessage(title, art, lines) {
-    $('gameArt').src = pictures + art + '.jpg';
+  function showMessage(title, lines) {
     message.scrollTop = 0;
     $('messageTitle').textContent = title;
     $('instructions').replaceChildren(...lines.map(line => {
       const p = document.createElement('p');
-      p.textContent = line;
+      if (typeof line === 'string') p.textContent = line;
+      else {
+        const label = document.createElement('strong');
+        label.textContent = line.label;
+        p.append(label, ' · ' + line.value);
+      }
       return p;
     }));
   }
 
   function intro(game) {
     $('progress').textContent = t('training') + ' ' + (games.indexOf(game) + 1) + ' / 3';
-    showMessage(t(game), artwork[game], [
+    showMessage(t(game + 'Title'), [
       gameInstructions(game), t('goal') + ' · ' + config[game]
     ]);
     prompt('startGame', () => startGame(game));
   }
 
   function startGame(game) {
+    cursor.hidden = true;
     message.hidden = true;
+    backTarget.hidden = true;
     action.removeAttribute('aria-describedby');
     host.hidden = false;
     player.dataset.page = 'game';
@@ -272,7 +288,8 @@
       message.hidden = false;
       host.hidden = true;
       player.dataset.page = 'instruction';
-      showMessage(t(game), artwork[game], [t('unavailable')]);
+      backTarget.hidden = !index;
+      showMessage(t(game + 'Title'), [t('unavailable')]);
       prompt('next', next);
     }
   }
@@ -344,6 +361,7 @@
   }
   function openPage(pageIndex) {
     cleanPage();
+    cursor.hidden = true;
     index = pageIndex;
     const page = current();
     const isScene = typeof page === 'number';
@@ -353,6 +371,7 @@
     else action.setAttribute('aria-describedby', 'messageTitle instructions');
     host.hidden = true;
     $('pauseButton').hidden = !page;
+    backTarget.hidden = !index;
     $('progress').hidden = !page;
     delete player.dataset.scene;
     delete player.dataset.game;
@@ -360,14 +379,15 @@
       player.dataset.page = 'story';
       player.dataset.scene = page;
       startScene(page);
+      if (!config.reducedMotion) story.animate?.([{opacity:0}, {opacity:1}], 750);
     } else if (page) {
       player.dataset.page = 'instruction';
       player.dataset.game = page;
       intro(page);
     } else {
       player.dataset.page = 'conclusion';
-      const results = games.filter(g => route.includes(g)).map(g => t(statLabels[g]) + ' · ' + score[g]);
-      showMessage(t(route.length > 1 ? 'finished' : 'complete'), 'scene11', results);
+      const results = games.filter(g => route.includes(g)).map(g => ({label: t(statLabels[g]), value: score[g]}));
+      showMessage(t(route.length > 1 ? 'finished' : 'complete'), results);
       prompt('home', home);
     }
     action.focus({preventScroll:true});
@@ -419,6 +439,7 @@
   function pause() {
     if (!isPlaying() || paused || !current()) return;
     paused = true;
+    cursor.hidden = true;
     silencePrompt();
     playingMedia?.pause();
     music.pause();
@@ -453,6 +474,10 @@
     action.focus({preventScroll:true});
   }
   const assistOnce = () => activate('primary', true);
+  backTarget.onclick = event => {
+    event.stopPropagation();
+    previous();
+  };
   $('pauseButton').onclick = pause;
   $('pauseDialog').oncancel = e => { e.preventDefault(); unpause(); };
   $('resume').onclick = () => unpause();
@@ -487,6 +512,7 @@
       event.key === ' ' ? 'Space' : event.key.length === 1 ? 'Key' + event.key.toUpperCase() : event.key;
   }
   document.addEventListener('keydown', event => {
+    cursor.hidden = true;
     const code = physicalKey(event);
     if (event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
     if (code === 'Tab') {
@@ -541,7 +567,7 @@
       }
       return;
     }
-    if (keyboardNav && [other, $('pauseButton')].includes(document.activeElement)) {
+    if (keyboardNav && [other, backTarget, $('pauseButton')].includes(document.activeElement)) {
       if (!standard) {
         event.preventDefault();
         document.activeElement.click();
@@ -559,9 +585,21 @@
     if (config.access === 'dual' && activeGame === 'cherry' && event.clientX >= innerWidth / 2) return 'secondary';
     return action.dataset.which;
   }
+  // The glow follows a mouse on the same pages as the eye-gaze story.
+  // Leave the system pointer visible for users with custom pointer settings.
+  player.addEventListener('pointermove', e => {
+    cursor.hidden = paused || config.reducedMotion || e.pointerType !== 'mouse' ||
+      e.target.closest('button') !== null || !video.hidden ||
+      (gameStep() && activeGame !== 'meditation') || !current();
+    if (!cursor.hidden) {
+      cursor.style.left = e.clientX + 'px';
+      cursor.style.top = e.clientY + 'px';
+    }
+  });
+  player.addEventListener('pointerleave', () => { cursor.hidden = true; });
   document.addEventListener('pointerdown', () => { keyboardNav = false; });
   player.addEventListener('pointerdown', e => {
-    if (!e.isPrimary || e.button !== 0 || e.target.closest('#pauseButton') || paused) return;
+    if (!e.isPrimary || e.button !== 0 || e.target.closest('#pauseButton, #previousButton') || paused) return;
     if (activeGame === 'meditation' && ['hold','release'].includes(config.chargeMode) && config.access !== 'dual') {
       e.preventDefault();
       player.setPointerCapture(e.pointerId);
@@ -572,7 +610,7 @@
     player.addEventListener(name, e => up(e.pointerId));
   }
   player.addEventListener('click', e => {
-    if (e.target.closest('#pauseButton') || paused) return;
+    if (e.target.closest('#pauseButton, #previousButton') || paused) return;
     // detail 0 is the activation generated by an assistive technology or keyboard.
     if (e.detail && activeGame === 'meditation' && ['hold','release'].includes(config.chargeMode) && config.access !== 'dual') return;
     down('click', pointerSide(e));
