@@ -9,7 +9,9 @@ const menu = $('menu');
 const start = $('control-panel-start-button');
 const destinations = [...$('destination').querySelectorAll('button')];
 const sounds = spacePromptSounds.filter(sound => sound.src);
-const destinationFor = id => destinations.find(button => button.dataset.id === id);
+// Saved route links keep their original starting photo and scene artwork.
+const destinationFor = id => destinations.find(button =>
+  button.dataset.id === id || button.dataset.previousId === id);
 function link(id) {
   const view = destinationFor(id)?.dataset;
   const center = view?.x ? '&x=' + view.x + '&y=' + view.y + '&zoom=0' : '';
