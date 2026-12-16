@@ -17,6 +17,23 @@ function player() {
 const metadata = id => ({id, thumb_2048_url: 'large/' + id, thumb_1024_url: 'small/' + id});
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
+test('a fixed view near the panorama seam wraps without a blank edge', () => {
+  const app = player();
+  const draws = [];
+  const photo = {naturalWidth: 2048, naturalHeight: 1024};
+  const context = {drawImage: (image, x, y) => draws.push([x, y])};
+  app.document = {createElement: () => ({getContext: () => context})};
+  const frame = app.fixedView(photo, {x: '0.9292855754598777', y: '0.5'});
+  assert.equal(frame.width, 512);
+  assert.equal(draws.length, 2);
+  assert.equal(draws[0][0] + photo.naturalWidth, draws[1][0]);
+  assert.ok(draws[1][0] > 0 && draws[1][0] < frame.width);
+  assert.equal(draws[0][1], draws[1][1]);
+  draws.length = 0;
+  app.fixedView(photo);
+  assert.deepEqual(draws, [[-768, -298]]);
+});
+
 test('batches keep route order, limit concurrent downloads and release past frames', async () => {
   const app = player();
   const ids = Array.from({length: 15}, (_, i) => String(i + 1));

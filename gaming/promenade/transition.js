@@ -70,8 +70,10 @@ function matchPhotos(a, b) {
 function moveStep(previous, image, match, timing) {
   const rest = 1.08;
   const zoom = match ? Math.max(.96, Math.min(1.17, match.zoom)) : 1.09;
-  const x = match?.x ?? 0;
-  const y = match?.y ?? 0;
+  // Alignment is measured in photo coordinates before the full-screen crop.
+  const ratio = match ? (image.naturalWidth / image.naturalHeight) / (innerWidth / innerHeight) : 1;
+  const x = match ? match.x * Math.max(1, ratio) : 0;
+  const y = match ? match.y * Math.max(1, 1 / ratio) : 0;
 
   // The two photos share a viewpoint in the middle of the dissolve.
   // Limit the shift to the spare margin to keep the image edges offscreen.
@@ -98,14 +100,8 @@ function showPhoto(photo, lastPhoto, mode, interval) {
   const previous = scene.lastElementChild;
   const frame = document.createElement('div');
   frame.className = mode === 'step' ? 'frame step' : 'frame';
-  const crop = document.createElement('div');
-  crop.className = 'crop';
   const image = photo.image;
-  if (!image.classList.contains('forward')) {
-    crop.style.setProperty('--ratio', image.naturalWidth / image.naturalHeight);
-  }
-  crop.append(image);
-  frame.append(crop);
+  frame.append(image);
 
   for (const animation of scene.getAnimations({subtree: true})) animation.finish();
   if (!previous || mode === 'none') {

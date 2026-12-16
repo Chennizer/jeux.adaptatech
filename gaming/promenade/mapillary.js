@@ -90,13 +90,32 @@ async function decodePhoto(src, signal, anonymous) {
   }
 }
 
+// Keep a fixed view along a panoramic sequence. A view near the right edge
+// (Machu Picchu) wraps back to the left side of the same photograph.
+function fixedView(image, {x = .5, y = .5} = {}) {
+  const canvas = document.createElement('canvas');
+  canvas.className = 'forward';
+  const w = image.naturalWidth;
+  const h = image.naturalHeight;
+  canvas.width = Math.round(w / 4);
+  canvas.height = Math.round(h / 2.4);
+  const left = Math.round(canvas.width / 2 - w * x);
+  const top = Math.round(canvas.height / 2 - h * y);
+  const context = canvas.getContext('2d');
+  context.drawImage(image, left, top);
+  if (left > 0) context.drawImage(image, left - w, top);
+  if (left + w < canvas.width) context.drawImage(image, left + w, top);
+  return canvas;
+}
+
 // Only retain the next few decoded images. Loading more distant frames must
 // never reorder the walk or prevent the player from retrying a failed frame.
 class PhotoBuffer {
-  constructor(ids, signal, align) {
+  constructor(ids, signal, align, view) {
     this.ids = ids;
     this.signal = signal;
     this.align = align;
+    this.view = view;
     this.small = navigator.connection?.saveData || navigator.deviceMemory <= 2;
     this.depth = this.small ? 3 : 6;
     this.frames = new Map();
@@ -151,7 +170,7 @@ class PhotoBuffer {
       image = await decodePhoto(src, this.signal, false);
       this.align = false;
     }
-    if (panorama) image.className = 'forward';
+    if (panorama) image = fixedView(image, this.view);
     return {image, id, author: data.creator?.username,
       sample: image.crossOrigin ? samplePhoto(image) : null};
   }

@@ -9,7 +9,12 @@ const menu = $('menu');
 const start = $('control-panel-start-button');
 const destinations = [...$('destination').querySelectorAll('button')];
 const sounds = spacePromptSounds.filter(sound => sound.src);
-const link = id => 'https://www.mapillary.com/app/?pKey=' + id;
+const destinationFor = id => destinations.find(button => button.dataset.id === id);
+function link(id) {
+  const view = destinationFor(id)?.dataset;
+  const center = view?.x ? '&x=' + view.x + '&y=' + view.y + '&zoom=0' : '';
+  return 'https://www.mapillary.com/app/?pKey=' + id + center;
+}
 const audio = new Audio();
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let session = null;
@@ -30,7 +35,7 @@ function readRoute() {
 function describeRoute() {
   const {first, last, reverse} = readRoute();
   const original = first === $('original').dataset.id;
-  const destination = original ? destinations[0] : destinations.find(button => button.dataset.id === first);
+  const destination = original ? destinations[0] : destinationFor(first);
   for (const button of destinations) button.setAttribute('aria-pressed', button === destination);
 
   const data = destination?.dataset;
@@ -181,6 +186,9 @@ function preparing(active) {
 
 function exitWalk() {
   session?.controller.abort();
+  if (session?.fullscreen && document.fullscreenElement === document.documentElement) {
+    document.exitFullscreen().catch(() => {});
+  }
   session = null;
   hideReminder();
   preparing(false);
@@ -194,12 +202,17 @@ function transitionMode() {
   return reducedMotion.matches ? 'none' : menu.elements.motion.value;
 }
 
+function createBuffer(walk) {
+  const view = destinationFor(walk.ids[0])?.dataset;
+  return new PhotoBuffer(walk.ids, walk.controller.signal, transitionMode() === 'step', view);
+}
+
 async function openWalk(walk) {
   const signal = walk.controller.signal;
   const {first, last, reverse} = readRoute();
   walk.ids = await loadItinerary(first, last, reverse, signal);
   signal.throwIfAborted();
-  walk.buffer = new PhotoBuffer(walk.ids, signal, transitionMode() === 'step');
+  walk.buffer = createBuffer(walk);
   await walk.buffer.prime((ready, total) => {
     $('preparation').max = total;
     $('preparation').value = ready;
@@ -234,6 +247,14 @@ async function advance() {
   if (!session) {
     if (!validSettings()) return;
     session = {index: -1, controller: new AbortController()};
+    // Request during the start gesture. Embedded browsers can still fill the viewport.
+    if (document.fullscreenEnabled && !document.fullscreenElement) {
+      const walk = session;
+      document.documentElement.requestFullscreen().then(() => {
+        if (session === walk) walk.fullscreen = true;
+        else if (!session && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      }).catch(() => {});
+    }
     preparing(true);
   }
   const walk = session;
@@ -251,7 +272,7 @@ async function advance() {
     signal.throwIfAborted();
     const index = (walk.index + 1) % walk.ids.length;
     if (index === 0 && walk.index >= 0) {
-      walk.buffer = new PhotoBuffer(walk.ids, signal, transitionMode() === 'step');
+      walk.buffer = createBuffer(walk);
     }
     const photo = await walk.buffer.take(index);
     if (!signal.aborted) display(walk, photo, index);
