@@ -8,6 +8,7 @@ const panel = $('control-panel');
 const menu = $('menu');
 const start = $('control-panel-start-button');
 const destinations = [...$('destination').querySelectorAll('button')];
+const photographers = new Map();
 const sounds = spacePromptSounds.filter(sound => sound.src);
 // Saved route links keep their original starting photo and scene artwork.
 const destinationFor = id => destinations.find(button =>
@@ -34,6 +35,13 @@ function readRoute() {
   return {first, last, reverse: !last && $('reverse').checked};
 }
 
+function showCredits(first) {
+  const author = photographers.get(first);
+  $('author').hidden = !author;
+  $('author').textContent = author ? '© ' + author : '';
+  $('source').href = first ? link(first) : 'https://www.mapillary.com/';
+}
+
 function describeRoute() {
   const {first, last, reverse} = readRoute();
   const original = first === $('original').dataset.id;
@@ -44,8 +52,7 @@ function describeRoute() {
   $('title').textContent = destination?.querySelector('span').textContent ?? t('Ma balade', 'My walk');
   $('place').textContent = (english && data?.placeEn) || data?.place || 'Mapillary';
   $('art').src = destination?.querySelector('img').src ?? 'custom.svg';
-  $('source').hidden = !first;
-  $('source').href = link(first);
+  showCredits(first);
   $('direction').hidden = Boolean($('last').value.trim());
   $('original').hidden = destination !== destinations[0] || original;
   $('route-summary').textContent = last || !destination ? t('Personnalisé', 'Custom')
@@ -72,8 +79,12 @@ function restoreRoute() {
 }
 
 function describeReminder() {
+  const enabled = $('enable-reminder').checked;
+  $('reminder-options').disabled = !enabled;
   $('sample').src = spacePromptImages[$('cue').selectedIndex].src;
-  $('reminder-summary').textContent = $('seconds').value + ' s · ' + $('sound').selectedOptions[0].textContent;
+  $('reminder-summary').textContent = enabled
+    ? $('seconds').value + ' s · ' + $('sound').selectedOptions[0].textContent
+    : t('Désactivé', 'Off');
 }
 
 function translate() {
@@ -127,6 +138,7 @@ for (const details of menu.querySelectorAll('details')) {
 
 function validSettings() {
   for (const input of [$('first'), $('last'), $('seconds')]) {
+    if (!input.willValidate) continue;
     input.setCustomValidity('');
     if (input !== $('seconds') && (input.required || input.value.trim()) && !photoId(input.value)) {
       input.setCustomValidity(t('Saisis un lien Mapillary ou un numéro de photo.', 'Enter a Mapillary link or photo ID.'));
@@ -166,10 +178,10 @@ function errorText(error) {
     limit: t('Limite Mapillary atteinte. Réessaie plus tard.', 'Mapillary request limit reached. Try later.'),
     outside: t('Vérifie que les deux photos font partie de la même série.', 'Choose two photos from the same sequence.'),
     single: t('Fin de série. Essaie le sens inverse ou un autre départ.', 'No more photos. Try reversing the order or changing the start.'),
-    missing: t('Photo indisponible. Réessaie avec Espace.', 'Photo unavailable. Press Space to retry.'),
+    missing: t('Photo indisponible. Réessaie.', 'Photo unavailable. Try again.'),
     unavailable: t('Mapillary ne trouve pas cette série. Vérifie le lien ou réessaie.', 'Mapillary could not load this series. Check the link or try again.')
   };
-  return errors[error.message] || t('Connexion à Mapillary impossible. Réessaie avec Espace.', 'Cannot reach Mapillary. Press Space to retry.');
+  return errors[error.message] || t('Connexion à Mapillary impossible. Réessaie.', 'Cannot reach Mapillary. Try again.');
 }
 
 function preparing(active) {
@@ -228,20 +240,16 @@ function display(walk, photo, index) {
   walk.shownAt = now;
   walk.index = index;
   walk.photo = photo;
+  $('scene').setAttribute('aria-label', last ? t('Recommencer', 'Restart') : t('Photo suivante', 'Next photo'));
   if ($('player').hidden) {
     panel.hidden = true;
     preparing(false);
     $('player').hidden = false;
+    if (photo.author) photographers.set(walk.ids[0], photo.author);
+    showCredits(walk.ids[0]);
+    $('scene').focus({preventScroll: true});
   }
-  $('finish').hidden = index === 0 || last;
-  $('notice').textContent = last ? t('Fin de la promenade', 'End of the walk') : '';
-  $('position').textContent = (index + 1) + ' / ' + walk.ids.length;
-  $('credit').href = link(photo.id);
-  $('credit').textContent = photo.author ? photo.author + ' · Mapillary' : 'Mapillary';
-  $('next').textContent = last ? t('Recommencer ↻', 'Restart ↻') : t('Espace  →', 'Space  →');
-  $('walk-progress').max = walk.ids.length;
-  $('walk-progress').value = index + 1;
-  if (!last) armReminder();
+  if (!last && $('enable-reminder').checked) armReminder();
 }
 
 async function advance() {
@@ -263,12 +271,7 @@ async function advance() {
   const signal = walk.controller.signal;
   walk.busy = true;
   hideReminder();
-  $('finish').disabled = $('next').disabled = true;
   $('notice').textContent = '';
-  // If the player catches the buffer, leave the current photo unobstructed.
-  const loading = setTimeout(() => {
-    if (!signal.aborted) $('next').textContent = t('Chargement…', 'Loading…');
-  }, 800);
   try {
     if (!walk.ids) await openWalk(walk);
     signal.throwIfAborted();
@@ -286,35 +289,24 @@ async function advance() {
       $('message').scrollIntoView({block: 'nearest'});
     } else {
       $('notice').textContent = errorText(error);
-      $('next').textContent = t('Réessayer →', 'Retry →');
     }
   } finally {
-    clearTimeout(loading);
     walk.busy = false;
-    if (!signal.aborted) $('finish').disabled = $('next').disabled = false;
   }
 }
 
 menu.onsubmit = event => { event.preventDefault(); advance(); };
-$('next').onclick = $('scene').onclick = advance;
+$('scene').onclick = advance;
 $('exit').onclick = $('cancel').onclick = exitWalk;
-$('finish').onclick = () => {
-  const id = session.photo.id;
-  exitWalk();
-  $('last').value = id;
-  changeRoute();
-  $('route-settings').open = true;
-  $('last').focus();
-};
 window.addEventListener('keydown', event => {
   if (event.key === 'Escape' && session) return exitWalk();
-  if (event.code !== 'Space' && event.key !== ' ') return;
+  const enterOnPhoto = event.key === 'Enter' && event.target === $('scene');
+  if (!enterOnPhoto && event.code !== 'Space' && event.key !== ' ') return;
   if (event.repeat && session) {
     event.preventDefault();
     return;
   }
-  if (event.target !== start && event.target !== $('next') &&
-      event.target.closest('button, input, select, summary, a')) return;
+  if (event.target !== start && event.target.closest('button, input, select, summary, a')) return;
   event.preventDefault();
   if (!event.repeat) advance();
 });
