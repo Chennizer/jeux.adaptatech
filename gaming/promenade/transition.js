@@ -67,41 +67,66 @@ function matchPhotos(a, b) {
   return {x: best.dx / w, y: best.dy / sampleHeight, zoom: best.zoom};
 }
 
-function moveStep(previous, image, match, timing) {
-  const rest = 1.08;
-  const zoom = match ? Math.max(.96, Math.min(1.17, match.zoom)) : 1.09;
-  // Alignment is measured in photo coordinates before the full-screen crop.
-  const ratio = match ? (image.naturalWidth / image.naturalHeight) / (innerWidth / innerHeight) : 1;
+// The centre of the path comes into view before the foreground at the edges.
+// A broad feather keeps the boundary soft even on turns and panoramic crops.
+const pathMask = 'radial-gradient(ellipse closest-side, black 42%, transparent 100%)';
+
+function stepPoses(match, ratio, side) {
+  // Map the measured shift into the visible part of an object-fit: cover photo.
   const x = match ? match.x * Math.max(1, ratio) : 0;
   const y = match ? match.y * Math.max(1, 1 / ratio) : 0;
+  const zoom = match ? Math.max(1.08, Math.min(1.2, match.zoom)) : 1.15;
+  const outgoing = [];
+  const incoming = [];
 
-  // The two photos share a viewpoint in the middle of the dissolve.
-  // Limit the shift to the spare margin to keep the image edges offscreen.
-  function pose(scale, fraction) {
-    const margin = (scale - 1) / 2;
-    const shift = d => Math.max(-margin, Math.min(margin, d * fraction * rest)) * 100;
-    return 'translate(' + shift(x) + '%, ' + shift(y) + '%) scale(' + scale + ')';
+  // Sample a single stride. Both views rise and settle together. The foot
+  // alternates, but each press comes to rest on exactly the same framing.
+  for (let i = 0; i <= 16; i++) {
+    const t = i / 16;
+    const travel = t * t * (3 - 2 * t);
+    const lift = 4 * travel * (1 - travel);
+    function pose(scale, portion) {
+      const margin = (scale - 1) / 2;
+      const clamp = d => 100 * Math.max(-margin, Math.min(margin, d));
+      const dx = clamp(x * portion + side * .005 * lift);
+      const dy = clamp(y * portion + .014 * lift);
+      return {transform: 'translate(' + dx + '%, ' + dy + '%) scale(' + scale + ')'};
+    }
+    const scale = 1 + .08 * travel;
+    // Keep matching landmarks aligned during the overlap. Without a reliable
+    // match, let the outer edges keep travelling past the camera.
+    const u = Math.min(1, 2 * travel);
+    const approach = 1.08 + (scale * zoom - 1.08) * u * (2 - u);
+    const passing = match ? 0 : .2 * Math.max(0, travel - .5);
+    outgoing.push(pose(approach + passing, scale * travel));
+    incoming.push(pose(scale, scale * (travel - 1)));
   }
-  const middle = rest * (1 + .7 * (zoom - 1));
-  previous.animate([
-    {transform: pose(rest, 0)},
-    {transform: pose(middle, .7)},
-    {transform: pose(rest * zoom, 1)}
-  ], timing);
-  image.animate([
-    {transform: pose(1, 0)},
-    {transform: pose(Math.max(1, middle / zoom), -.3)},
-    {transform: pose(rest, 0)}
-  ], timing);
+  return {outgoing, incoming};
 }
 
-function showPhoto(photo, lastPhoto, mode, interval) {
+function moveStep(previous, frame, match, duration, side) {
+  const image = frame.firstElementChild;
+  const aspect = (image.naturalWidth || image.width) / (image.naturalHeight || image.height);
+  const ratio = aspect / (innerWidth / innerHeight);
+  const {outgoing, incoming} = stepPoses(match, ratio, side);
+  previous.firstElementChild.animate(outgoing, duration);
+  image.animate(incoming, duration);
+  return frame.animate([
+    {offset: 0, opacity: 0, maskSize: '20% 20%'},
+    {offset: .30, opacity: 0, maskSize: '40% 40%'},
+    {offset: .48, opacity: .8, maskSize: '104% 104%'},
+    {offset: .57, opacity: 1, maskSize: '180% 180%'},
+    {offset: .75, opacity: 1, maskSize: '350% 350%'},
+    {offset: 1, opacity: 1, maskSize: '350% 350%'}
+  ].map(key => ({...key, maskImage: pathMask, maskPosition: 'center', maskRepeat: 'no-repeat'})), duration);
+}
+
+function showPhoto(photo, index, mode, interval) {
   const scene = document.getElementById('scene');
   const previous = scene.lastElementChild;
   const frame = document.createElement('div');
   frame.className = mode === 'step' ? 'frame step' : 'frame';
-  const image = photo.image;
-  frame.append(image);
+  frame.append(photo.image);
 
   for (const animation of scene.getAnimations({subtree: true})) animation.finish();
   if (!previous || mode === 'none') {
@@ -109,13 +134,11 @@ function showPhoto(photo, lastPhoto, mode, interval) {
     return;
   }
   scene.replaceChildren(previous, frame);
-  const step = mode === 'step' && lastPhoto;
-  // At a brisk pace aim to settle just before the next switch press.
-  const duration = step ? Math.min(820, Math.max(160, interval * .9)) : 320;
-  const timing = {duration, easing: 'cubic-bezier(.33,0,.28,1)'};
-  if (step) moveStep(lastPhoto.image, image, photo.match, timing);
-  const fade = step
-    ? [{opacity: 0}, {opacity: 0, offset: .22}, {opacity: 1, offset: .78}, {opacity: 1}]
-    : [{opacity: 0}, {opacity: 1}];
-  frame.animate(fade, timing).finished.then(() => previous.remove());
+  // A replay returns to the starting point, so it has no forward motion.
+  const step = mode === 'step' && index > 0;
+  const duration = Math.min(step ? 920 : 760, Math.max(200, interval * .92));
+  const transition = step
+    ? moveStep(previous, frame, photo.match, duration, index % 2 ? 1 : -1)
+    : frame.animate([{opacity: 0}, {opacity: 1}], {duration, easing: 'ease-in-out'});
+  transition.finished.then(() => previous.remove());
 }

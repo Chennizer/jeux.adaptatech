@@ -165,3 +165,57 @@ test('walk alignment recovers a known shift and zoom and ignores featureless fra
   assert.equal(matchPhotos(blank, blank), null);
   assert.equal(matchPhotos(first, null), null);
 });
+
+test('steps alternate and settle on a fully covered, stationary photo', () => {
+  const {stepPoses} = player();
+  const values = key => key.transform.match(/-?[\d.]+(?:e-?\d+)?/g).map(Number);
+  for (const match of [null, {x: .07, y: -.06, zoom: 1.18}]) {
+    for (const ratio of [.35, 1, 3.2]) {
+      const {incoming, outgoing} = stepPoses(match, ratio, 1);
+      assert.deepEqual(values(outgoing[0]), values(incoming.at(-1)));
+      for (const key of [...outgoing, ...incoming]) {
+        const [x, y, scale] = values(key);
+        assert.ok(Math.max(Math.abs(x), Math.abs(y)) <= 50 * (scale - 1) + 1e-6);
+      }
+    }
+  }
+  const right = stepPoses(null, 1, 1).incoming;
+  const left = stepPoses(null, 1, -1).incoming;
+  const middle = Math.floor(right.length / 2);
+  const [x, y] = values(right[middle]);
+  assert.ok(x > 0 && y > 0);
+  assert.equal(values(left[middle])[0], -x);
+  assert.deepEqual(values(right.at(-1)), [0, 0, 1.08]);
+});
+
+test('walk reveals the path, fade only blends, none switches immediately', () => {
+  const app = player();
+  const effects = [];
+  function element() {
+    return {
+      width: 1024, height: 768,
+      append(child) { this.firstElementChild = child; },
+      animate(keys) { effects.push(keys); return {finished: Promise.resolve()}; },
+      remove() {}
+    };
+  }
+  const scene = {
+    getAnimations: () => [],
+    replaceChildren(...frames) { this.lastElementChild = frames.at(-1); }
+  };
+  app.document = {getElementById: () => scene, createElement: element};
+  function show(mode, index) {
+    effects.length = 0;
+    app.showPhoto({image: element()}, index, mode, 1000);
+  }
+  show('step', 0);
+  assert.equal(effects.length, 0);
+  show('step', 1);
+  assert.equal(effects.filter(keys => keys[0].transform).length, 2);
+  assert.ok(effects.some(keys => keys[0].maskImage && keys[0].maskSize !== keys.at(-1).maskSize));
+  show('fade', 2);
+  assert.equal(effects.length, 1);
+  assert.ok(effects[0].every(key => 'opacity' in key && !key.transform && !key.maskImage));
+  show('none', 3);
+  assert.equal(effects.length, 0);
+});

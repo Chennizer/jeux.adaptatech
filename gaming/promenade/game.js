@@ -236,10 +236,9 @@ async function openWalk(walk) {
 function display(walk, photo, index) {
   const last = index === walk.ids.length - 1;
   const now = performance.now();
-  showPhoto(photo, index === 0 ? null : walk.photo, transitionMode(), now - (walk.shownAt ?? 0));
+  showPhoto(photo, index, transitionMode(), now - (walk.shownAt ?? 0));
   walk.shownAt = now;
   walk.index = index;
-  walk.photo = photo;
   $('scene').setAttribute('aria-label', last ? t('Recommencer', 'Restart') : t('Photo suivante', 'Next photo'));
   if ($('player').hidden) {
     panel.hidden = true;

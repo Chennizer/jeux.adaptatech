@@ -170,7 +170,7 @@ class PhotoBuffer {
     const src = (small && data.thumb_1024_url) || data.thumb_2048_url || data.thumb_1024_url || data.thumb_original_url;
     if (!src) throw new Error('missing');
     let image;
-    const sample = this.align && !panorama;
+    const sample = this.align;
     try {
       image = await decodePhoto(src, this.signal, sample);
     } catch (error) {
@@ -184,9 +184,10 @@ class PhotoBuffer {
       image.naturalHeight < innerHeight * devicePixelRatio;
     const canUpgrade = needsDetail && original && original !== src && !navigator.connection?.saveData &&
       (!data.width || data.width > image.naturalWidth);
+    const canSample = image.crossOrigin === 'anonymous';
     if (panorama) image = fixedView(image, this.view);
     return {image, id, author: data.creator?.username, panorama, original: canUpgrade ? original : null,
-      sample: image.crossOrigin ? samplePhoto(image) : null};
+      sample: canSample ? samplePhoto(image) : null};
   }
 
   // Keep the regular buffer responsive. Decode just one original at a time,
