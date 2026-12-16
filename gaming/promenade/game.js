@@ -16,6 +16,8 @@ const route = {
 };
 const link = id => 'https://www.mapillary.com/app/?pKey=' + id;
 const audio = new Audio();
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let transition = 'step';
 let session = null;
 let idleTimer, hideTimer;
 let reminder = {seconds: 10, cue: 0, sound: 1};
@@ -56,6 +58,9 @@ $('settings').onclick = () => {
   $('first').value = route.first;
   $('last').value = route.last;
   $('reverse').checked = route.reverse;
+  $('transition').value = reducedMotion.matches ? 'none' : transition;
+  $('transition').disabled = reducedMotion.matches;
+  $('motionNote').hidden = !reducedMotion.matches;
   $('cue').selectedIndex = reminder.cue;
   $('sound').selectedIndex = reminder.sound;
   $('seconds').value = reminder.seconds;
@@ -94,6 +99,7 @@ options.querySelector('form').onsubmit = event => {
   route.first = photoId($('first').value);
   route.last = photoId($('last').value);
   route.reverse = !route.last && $('reverse').checked;
+  if (!$('transition').disabled) transition = $('transition').value;
   reminder = {
     cue: $('cue').selectedIndex,
     sound: $('sound').selectedIndex,
@@ -157,6 +163,41 @@ function preload(walk) {
   const id = walk.ids[walk.index + 1];
   return loadPhoto(id, walk.controller.signal).catch(() => null);
 }
+
+function showPhoto(image, restart) {
+  const scene = $('scene');
+  const previous = scene.lastElementChild;
+  const mode = reducedMotion.matches ? 'none' : transition;
+  const frame = document.createElement('div');
+  frame.className = mode === 'step' ? 'frame step' : 'frame';
+  const crop = document.createElement('div');
+  crop.className = 'crop';
+  if (!image.classList.contains('forward')) {
+    crop.style.setProperty('--ratio', image.naturalWidth / image.naturalHeight);
+  }
+  crop.append(image);
+  frame.append(crop);
+
+  // Settle an interrupted step before starting another. Never stack three photos.
+  for (const animation of scene.getAnimations({subtree: true})) animation.finish();
+  if (!previous || mode === 'none') {
+    scene.replaceChildren(frame);
+    return;
+  }
+  scene.replaceChildren(previous, frame);
+  const step = mode === 'step' && !restart;
+  const timing = {duration: step ? 620 : 300, easing: 'ease-in-out'};
+  if (step) {
+    // Both views move forward through the dissolve, then stop at the resting crop.
+    previous.querySelector('img').animate([{transform: 'scale(1.065)', offset: 1}], timing);
+    image.animate([{transform: 'scale(1)', offset: 0}], timing);
+  }
+  const fade = step
+    ? [{opacity: 0}, {opacity: 0, offset: 0.18}, {opacity: 1, offset: 0.82}, {opacity: 1}]
+    : [{opacity: 0}, {opacity: 1}];
+  frame.animate(fade, timing).finished.then(() => previous.remove());
+}
+
 async function advance() {
   if (options.open || session?.busy) return;
   if (session && session.index === session.ids.length - 1) {
@@ -183,13 +224,7 @@ async function advance() {
     if (signal.aborted) return;
     walk.index = next;
     const last = next === walk.ids.length - 1;
-    const previous = $('scene').lastElementChild;
-    $('scene').append(photo.image);
-    if (previous) {
-      photo.image.animate([{opacity: 0}, {opacity: 1}], {
-        duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 300
-      }).finished.then(() => previous.remove());
-    }
+    showPhoto(photo.image, next === 0);
     $('cover').hidden = true;
     $('player').hidden = false;
     $('finish').hidden = next === 0 || last;
