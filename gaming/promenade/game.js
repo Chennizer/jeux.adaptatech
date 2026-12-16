@@ -5,12 +5,12 @@ let english = false;
 try { english = localStorage.getItem('siteLanguage') === 'en'; } catch {}
 const t = (fr, en) => english ? en : fr;
 const options = $('options');
-const starts = [...$('destination').options].map(option => option.value);
+const destinations = new Map([...$('destination').options].map(option => [option.value, option]));
 const sounds = spacePromptSounds.filter(sound => sound.src);
 // The fragment stores only the itinerary, never the client token or image URLs.
 const fragment = new URLSearchParams(location.hash.slice(1));
 const route = {
-  first: photoId(fragment.get('start') || '') || starts[0],
+  first: photoId(fragment.get('start') || '') || $('destination').value,
   last: photoId(fragment.get('end') || ''),
   reverse: fragment.get('reverse') === '1'
 };
@@ -28,15 +28,11 @@ function menu(select, names, fallback) {
   select.selectedIndex = index === -1 ? fallback : index;
 }
 function describeRoute() {
-  const titles = [
-    [t('Tour Eiffel', 'Eiffel Tower'), 'Paris · France'],
-    [t('Tour Eiffel', 'Eiffel Tower'), 'Paris · France'],
-    ['Times Square', t('New York · États-Unis', 'New York · USA')],
-    [t('Colisée', 'Colosseum'), t('Rome · Italie', 'Rome · Italy')]
-  ];
-  const [name, place] = titles[starts.indexOf(route.first)] ?? [t('Ma balade', 'My walk'), 'Mapillary'];
-  $('title').textContent = name;
-  $('place').textContent = place;
+  const destination = destinations.get(route.first);
+  const data = destination?.dataset;
+  $('title').textContent = destination ? destination.textContent.split(' · ')[0] : t('Ma balade', 'My walk');
+  $('place').textContent = (english && data?.placeEn) || data?.place || 'Mapillary';
+  $('cover').dataset.cover = data?.cover || 'paris';
   $('source').href = link(route.first);
 }
 function translate() {
@@ -73,7 +69,7 @@ $('close').onclick = () => options.close();
 $('first').oninput = () => {
   $('first').setCustomValidity('');
   const id = photoId($('first').value);
-  $('destination').value = starts.includes(id) ? id : '';
+  $('destination').value = destinations.has(id) ? id : '';
 };
 $('last').oninput = () => {
   $('last').setCustomValidity('');
