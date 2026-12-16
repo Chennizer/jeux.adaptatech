@@ -56,12 +56,22 @@ async function loadItinerary(start, end, reverse, signal) {
   return itinerary([...ids], start, end, reverse);
 }
 
-const photoFields = 'id,creator,thumb_2048_url,thumb_1024_url,camera_type';
+const photoFields = 'id,creator,thumb_2048_url,thumb_1024_url,camera_type,width';
+
+async function photoGraph(path, params, signal) {
+  try {
+    return await graph(path, {...params, fields: photoFields + ',thumb_original_url'}, signal);
+  } catch (error) {
+    // An unsupported optional field must not prevent the walk from opening.
+    if (error.message !== 'unavailable') throw error;
+    return graph(path, {...params, fields: photoFields}, signal);
+  }
+}
 
 // Mapillary can return a batch in any order. Always follow the sequence IDs.
 async function photoMetadata(ids, signal) {
   try {
-    const {data} = await graph('images', {image_ids: ids.join(','), fields: photoFields}, signal);
+    const {data} = await photoGraph('images', {image_ids: ids.join(',')}, signal);
     return new Map(data.map(item => [String(item.id), item]));
   } catch (error) {
     // Some deployments only support looking up a single image by ID.
@@ -92,8 +102,7 @@ async function decodePhoto(src, signal, anonymous) {
 
 // Keep a fixed view along a panoramic sequence. A view near the right edge
 // (Machu Picchu) wraps back to the left side of the same photograph.
-function fixedView(image, {x = .5, y = .5} = {}) {
-  const canvas = document.createElement('canvas');
+function fixedView(image, {x = .5, y = .5} = {}, canvas = document.createElement('canvas')) {
   canvas.className = 'forward';
   const w = image.naturalWidth;
   const h = image.naturalHeight;
@@ -155,10 +164,10 @@ class PhotoBuffer {
 
   async load(index, metadata) {
     const id = this.ids[index];
-    const data = metadata ?? await graph(id, {fields: photoFields}, this.signal);
+    const data = metadata ?? await photoGraph(id, {}, this.signal);
     const panorama = ['spherical', 'equirectangular'].includes(data.camera_type);
     const small = !panorama && (this.small || innerWidth * devicePixelRatio <= 1024);
-    const src = (small && data.thumb_1024_url) || data.thumb_2048_url || data.thumb_1024_url;
+    const src = (small && data.thumb_1024_url) || data.thumb_2048_url || data.thumb_1024_url || data.thumb_original_url;
     if (!src) throw new Error('missing');
     let image;
     const sample = this.align && !panorama;
@@ -170,9 +179,47 @@ class PhotoBuffer {
       image = await decodePhoto(src, this.signal, false);
       this.align = false;
     }
+    const original = data.thumb_original_url;
+    const needsDetail = panorama || image.naturalWidth < innerWidth * devicePixelRatio ||
+      image.naturalHeight < innerHeight * devicePixelRatio;
+    const canUpgrade = needsDetail && original && original !== src && !navigator.connection?.saveData &&
+      (!data.width || data.width > image.naturalWidth);
     if (panorama) image = fixedView(image, this.view);
-    return {image, id, author: data.creator?.username,
+    return {image, id, author: data.creator?.username, panorama, original: canUpgrade ? original : null,
       sample: image.crossOrigin ? samplePhoto(image) : null};
+  }
+
+  // Keep the regular buffer responsive. Decode just one original at a time,
+  // prioritising the current view and then the very next step.
+  upgrade(frame) {
+    if (!frame.original || this.signal.aborted) return;
+    if (frame.upgrade) return frame.upgrade;
+    frame.controller = new AbortController();
+    const signal = AbortSignal.any([this.signal, frame.controller.signal]);
+    frame.upgrade = decodePhoto(frame.original, signal, false).then(async original => {
+      if (signal.aborted) return;
+      const preview = frame.image;
+      if (frame.panorama) {
+        // A 2048px panorama only yields 512px across the displayed view.
+        // Redraw the same canvas so an ongoing dissolve is uninterrupted.
+        if (original.naturalWidth > preview.width * 4) fixedView(original, this.view, preview);
+      } else if (original.naturalWidth > preview.naturalWidth) {
+        await Promise.all(preview.getAnimations().map(animation => animation.finished));
+        if (signal.aborted) return;
+        preview.replaceWith(original);
+        frame.image = original;
+      }
+    }).catch(() => { /* Keep the decoded preview on failure or cancellation. */ });
+    return frame.upgrade;
+  }
+
+  async prepareOriginals(frame, index) {
+    this.displayed?.controller?.abort();
+    this.displayed = frame;
+    await this.upgrade(frame);
+    if (this.small || this.signal.aborted || this.displayed !== frame) return;
+    const next = await this.frames.get(index + 1);
+    if (next && this.displayed === frame) await this.upgrade(next);
   }
 
   async prime(onProgress) {
@@ -197,6 +244,7 @@ class PhotoBuffer {
     this.frames.delete(index);
     this.from = index + 1;
     this.fill();
+    this.prepareOriginals(frame, index);
     return frame;
   }
 }

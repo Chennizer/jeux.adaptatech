@@ -6,7 +6,8 @@ const vm = require('node:vm');
 
 // Run the same browser scripts with local stand-ins for Graph and the image CDN.
 function player() {
-  const context = vm.createContext({navigator: {}, innerWidth: 1440, devicePixelRatio: 1});
+  const context = vm.createContext({navigator: {}, innerWidth: 1440, innerHeight: 900,
+    devicePixelRatio: 1, AbortController, AbortSignal});
   for (const file of ['mapillary.js', 'transition.js']) {
     vm.runInContext(readFileSync(join(__dirname, '..', file), 'utf8'), context, {filename: file});
   }
@@ -32,6 +33,52 @@ test('a fixed view near the panorama seam wraps without a blank edge', () => {
   draws.length = 0;
   app.fixedView(photo);
   assert.deepEqual(draws, [[-768, -298]]);
+});
+
+test('a panoramic walk upgrades the current crop and one ahead without delaying a step', async () => {
+  const app = player();
+  const ids = ['803335529473093', '2', '3'];
+  const pending = new Map();
+  app.document = {createElement: () => ({getContext: () => ({drawImage() {}})})};
+  app.graph = async (path, params) => {
+    assert.match(params.fields, /thumb_original_url/);
+    return {data: ids.map(id => ({...metadata(id), camera_type: 'spherical',
+      width: 8192, height: 4096, thumb_original_url: 'full/' + id}))};
+  };
+  app.decodePhoto = async (src, signal) => {
+    if (!src.startsWith('full/')) return {naturalWidth: 2048, naturalHeight: 1024};
+    return new Promise(resolve => pending.set(src, {resolve, signal}));
+  };
+  const controller = new AbortController();
+  const buffer = new app.PhotoBuffer(ids, controller.signal, false);
+  const first = await buffer.take(0);
+  const canvas = first.image;
+  assert.equal(canvas.width, 512);
+  assert.equal(pending.size, 1);
+  pending.get('full/' + ids[0]).resolve({naturalWidth: 8192, naturalHeight: 4096});
+  await tick();
+  assert.equal(first.image, canvas);
+  assert.equal(canvas.width, 2048);
+  assert.deepEqual([...pending.keys()], ['full/' + ids[0], 'full/2']);
+  const second = await buffer.take(1);
+  assert.equal(second.image.width, 512);
+  await buffer.take(2);
+  assert.equal(pending.get('full/2').signal.aborted, true);
+  controller.abort();
+  assert.equal(pending.get('full/3').signal.aborted, true);
+});
+
+test('unavailable originals leave the preview playable', async () => {
+  const app = player();
+  app.graph = async () => ({data: [{...metadata('1'), thumb_original_url: 'full/1'}]});
+  app.decodePhoto = async src => {
+    if (src === 'full/1') throw new Error('missing');
+    return {src, naturalWidth: 1024, naturalHeight: 768};
+  };
+  const buffer = new app.PhotoBuffer(['1'], new AbortController().signal, false);
+  const frame = await buffer.take(0);
+  await tick();
+  assert.equal(frame.image.src, 'large/1');
 });
 
 test('batches keep route order, limit concurrent downloads and release past frames', async () => {
