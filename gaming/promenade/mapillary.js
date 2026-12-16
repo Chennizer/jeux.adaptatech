@@ -56,27 +56,128 @@ async function loadItinerary(start, end, reverse, signal) {
   return itinerary([...ids], start, end, reverse);
 }
 
-async function loadPhoto(id, signal) {
-  const data = await graph(id, {
-    fields: 'id,creator,thumb_2048_url,thumb_1024_url,camera_type'
-  }, signal);
-  const src = data.thumb_2048_url || data.thumb_1024_url;
-  if (!src) throw new Error('missing');
+const photoFields = 'id,creator,thumb_2048_url,thumb_1024_url,camera_type';
 
+// Mapillary can return a batch in any order. Always follow the sequence IDs.
+async function photoMetadata(ids, signal) {
+  try {
+    const {data} = await graph('images', {image_ids: ids.join(','), fields: photoFields}, signal);
+    return new Map(data.map(item => [String(item.id), item]));
+  } catch (error) {
+    // Some deployments only support looking up a single image by ID.
+    if (error.message === 'unavailable' || error instanceof TypeError) return new Map();
+    throw error;
+  }
+}
+
+async function decodePhoto(src, signal, anonymous) {
+  signal.throwIfAborted();
   const image = new Image();
   image.alt = '';
-  image.src = src;
+  if (anonymous) image.crossOrigin = 'anonymous';
   const cancel = () => image.removeAttribute('src');
-  const timeout = AbortSignal.any([signal, AbortSignal.timeout(20000)]);
+  const timeout = AbortSignal.any([signal, AbortSignal.timeout(18000)]);
   timeout.addEventListener('abort', cancel, {once: true});
   try {
+    image.src = src;
     await image.decode();
+    return image;
   } catch {
+    timeout.throwIfAborted();
     throw new Error('missing');
   } finally {
     timeout.removeEventListener('abort', cancel);
   }
-  // If the contributor shot a panorama, show just its central forward view.
-  if (['spherical', 'equirectangular'].includes(data.camera_type)) image.className = 'forward';
-  return { image, id, author: data.creator?.username };
+}
+
+// Only retain the next few decoded images. Loading more distant frames must
+// never reorder the walk or prevent the player from retrying a failed frame.
+class PhotoBuffer {
+  constructor(ids, signal, align) {
+    this.ids = ids;
+    this.signal = signal;
+    this.align = align;
+    this.small = navigator.connection?.saveData || navigator.deviceMemory <= 2;
+    this.depth = this.small ? 3 : 6;
+    this.frames = new Map();
+    this.active = 0;
+    this.next = 0;
+    this.from = 0;
+    this.fill();
+  }
+
+  fill() {
+    const limit = Math.min(this.from + this.depth, this.ids.length);
+    while (!this.signal.aborted && this.active < 3 && this.next < limit) {
+      const index = this.next++;
+      if (index % this.depth === 0) {
+        this.batch = photoMetadata(this.ids.slice(index, index + this.depth), this.signal);
+      }
+      this.active++;
+      const task = this.batch
+        .then(batch => this.load(index, batch.get(this.ids[index])))
+        .catch(error => ({error}))
+        .finally(() => {
+          this.active--;
+          this.fill();
+        });
+      // Compare neighbours once both have decoded. This runs after releasing
+      // the download slot, so a late photo doesn't hold up the other workers.
+      const previous = this.frames.get(index - 1);
+      const ready = this.align && previous ? Promise.all([previous, task]).then(([last, photo]) => {
+        if (!this.signal.aborted && last.sample && photo.sample) {
+          photo.match = matchPhotos(last.sample, photo.sample);
+        }
+        return photo;
+      }) : task;
+      this.frames.set(index, ready);
+    }
+  }
+
+  async load(index, metadata) {
+    const id = this.ids[index];
+    const data = metadata ?? await graph(id, {fields: photoFields}, this.signal);
+    const panorama = ['spherical', 'equirectangular'].includes(data.camera_type);
+    const small = !panorama && (this.small || innerWidth * devicePixelRatio <= 1024);
+    const src = (small && data.thumb_1024_url) || data.thumb_2048_url || data.thumb_1024_url;
+    if (!src) throw new Error('missing');
+    let image;
+    const sample = this.align && !panorama;
+    try {
+      image = await decodePhoto(src, this.signal, sample);
+    } catch (error) {
+      if (!sample || error.message !== 'missing') throw error;
+      // A CDN can allow display without allowing pixel access.
+      image = await decodePhoto(src, this.signal, false);
+      this.align = false;
+    }
+    if (panorama) image.className = 'forward';
+    return {image, id, author: data.creator?.username,
+      sample: image.crossOrigin ? samplePhoto(image) : null};
+  }
+
+  async prime(onProgress) {
+    const count = Math.min(this.ids.length, 3);
+    let ready = 0;
+    const initial = Array.from({length: count}, (_, index) =>
+      this.frames.get(index).then(frame => {
+        if (!frame.error && !this.signal.aborted) onProgress(++ready, count);
+        return frame;
+      })
+    );
+    const first = await initial[0];
+    if (first.error) throw first.error;
+    // Give the next two photos a head start without waiting for a slow outlier.
+    await Promise.race([Promise.all(initial), new Promise(resolve => setTimeout(resolve, 1100))]);
+  }
+
+  async take(index) {
+    this.signal.throwIfAborted();
+    const cached = await this.frames.get(index);
+    const frame = cached.error ? await this.load(index) : cached;
+    this.frames.delete(index);
+    this.from = index + 1;
+    this.fill();
+    return frame;
+  }
 }
