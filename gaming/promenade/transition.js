@@ -136,7 +136,7 @@ function showPhoto(photo, index, mode, interval) {
   scene.replaceChildren(previous, frame);
   // A replay returns to the starting point, so it has no forward motion.
   const step = mode === 'step' && index > 0;
-  const duration = Math.min(step ? 920 : 760, Math.max(200, interval * .92));
+  const duration = Math.min(step ? 1150 : 950, Math.max(250, interval * .98));
   const transition = step
     ? moveStep(previous, frame, photo.match, duration, index % 2 ? 1 : -1)
     : frame.animate([{opacity: 0}, {opacity: 1}], {duration, easing: 'ease-in-out'});
