@@ -21,6 +21,8 @@ let frame;
 let timer;
 const t = (fr, en) => english ? en : fr;
 const direction = button => button === $('left') ? -1 : 1;
+const videoMode = () => $('video-mode').checked;
+const videoLink = id => 'https://www.youtube.com/watch?v=' + id;
 
 function settings() {
   for (const control of controls) {
@@ -65,6 +67,25 @@ function showCredits(photo) {
 }
 
 function preview() {
+  const video = videoMode();
+  $('photos').hidden = $('custom').hidden = $('photo-credit').hidden = video;
+  $('videos').hidden = !video;
+  $('video-credit').hidden = true;
+  $('message').textContent = '';
+  $('control-panel-instructions').textContent = video
+    ? t('Fixe une flèche pour tourner. Regarde la vidéo pour arrêter la rotation.', 'Look at an arrow to turn. Look back at the video to stop turning.')
+    : t('Fixe une flèche pour tourner. Regarde à nouveau la photo pour t’arrêter.', 'Look at an arrow to turn. Look back at the photo to stop.');
+  if (video) {
+    const id = youtubeId($('video-link').value);
+    $('art').src = id === lionsId ? 'savanna.svg' : '../../gaming/promenade/custom.svg';
+    $('title').textContent = id === lionsId ? 'Lions 360°' : t('Ma vidéo 360°', 'My 360° video');
+    $('place').textContent = id === lionsId ? 'National Geographic' : 'YouTube';
+    if (id) {
+      $('watch').href = videoLink(id);
+      $('video-credit').hidden = false;
+    }
+    return;
+  }
   const button = $('photo').value.trim() ? null : selected;
   for (const place of places) place.setAttribute('aria-pressed', place === button);
   const data = button?.dataset;
@@ -73,7 +94,6 @@ function preview() {
   $('title').textContent = sample ? 'Canal' : button?.querySelector('span').textContent || t('Mon panorama', 'My panorama');
   $('place').textContent = (english && data?.placeEn) || data?.place || 'Mapillary';
   showCredits(credits.get(photoKey()));
-  $('message').textContent = '';
 }
 
 function translate() {
@@ -109,7 +129,19 @@ function example(value) {
 // Spherical example from MapillaryJS, doc/docs/main/component.md.
 $('original').onclick = () => example('300943088210479');
 $('canal').onclick = () => example(canal);
-const initial = new URLSearchParams(location.hash.slice(1)).get('start');
+$('transition').onchange = preview;
+$('video-link').oninput = preview;
+$('lions').onclick = () => {
+  $('video-link').value = videoLink(lionsId);
+  preview();
+  start.focus();
+};
+const params = new URLSearchParams(location.hash.slice(1));
+if (params.has('youtube')) {
+  $('video-mode').checked = true;
+  $('video-link').value = params.get('youtube');
+}
+const initial = params.get('start');
 if (initial) {
   const preset = places.find(place => place.dataset.id === initial);
   if (preset) selected = preset;
@@ -128,16 +160,19 @@ function stop() {
 }
 
 function aim(button, source) {
-  if (!view || (target === button && source === input)) return;
+  if (!view || button.disabled || (target === button && source === input)) return;
   stop();
   target = button;
   input = source;
   const back = button === $('exit');
-  const dwell = back ? Math.max(1500, Number($('dwell').value)) : Number($('dwell').value);
+  const playback = button === $('playback');
+  const dwell = Math.max(back ? 1500 : playback ? 900 : 0, Number($('dwell').value));
   const delay = source === 'gaze' ? dwell : 0;
   function begin() {
     if (back) return leave();
     button.classList.remove('pending');
+    if (playback) return view.toggle();
+    view.startTurn?.();
     button.classList.add('turning');
     const speed = direction(button) * Number($('speed').value);
     let last = performance.now();
@@ -164,14 +199,17 @@ for (const button of player.querySelectorAll('button')) {
   button.onpointerleave = button.onpointercancel = () => {
     if (target === button && input !== 'keyboard') stop();
   };
-  if (button === $('exit')) continue;
+  if (button === $('exit') || button === $('playback')) continue;
   button.onpointerdown = event => {
     if (event.button !== 0) return;
     if (button.hasPointerCapture(event.pointerId)) button.releasePointerCapture(event.pointerId);
     aim(button, 'press');
   };
   button.onclick = event => {
-    if (!event.detail && view) view.turn(direction(button) * 10);
+    if (!event.detail && view) {
+      view.startTurn?.();
+      view.turn(direction(button) * 10);
+    }
   };
 }
 window.addEventListener('pointerup', () => {
@@ -181,7 +219,7 @@ window.addEventListener('blur', stop);
 document.addEventListener('visibilitychange', stop);
 window.addEventListener('resize', () => {
   stop();
-  view?.resize();
+  view?.resize?.();
 });
 window.addEventListener('keydown', event => {
   if (session && event.key === 'Escape') return leave();
@@ -207,6 +245,9 @@ function leave() {
   stop();
   view?.dispose();
   view = null;
+  player.classList.remove('video');
+  $('playback').hidden = $('playback').disabled = true;
+  $('left').disabled = $('right').disabled = false;
   player.hidden = true;
   menu.hidden = false;
   loading(false);
@@ -216,9 +257,19 @@ function leave() {
   start.focus({preventScroll: true});
 }
 $('cancel').onclick = $('exit').onclick = leave;
+$('playback').onclick = () => {
+  if (target === $('playback')) {
+    clearTimeout(timer);
+    target.classList.remove('pending');
+  }
+  view?.toggle();
+};
 
 function failure(error) {
   switch (error.message) {
+    case 'not360': return t('La rotation est indisponible. Vérifie que la vidéo est à 360° ou essaie Chrome sur ordinateur.', 'Rotation unavailable. Check that this is a 360° video or try desktop Chrome.');
+    case 'embed': return t('Le propriétaire limite la lecture sur les autres sites. Choisis une autre vidéo.', 'The owner restricts playback on other sites. Choose another video.');
+    case 'youtube': return t('Impossible de lire cette vidéo YouTube. Vérifie le lien ou essaie une autre vidéo.', 'Unable to play this YouTube video. Check the link or try another video.');
     case 'flat': return t('Cette photo n’est pas à 360°. Essaie le panorama d’essai.', 'This photo is not a 360° image. Try the sample panorama.');
     case 'nearby': return t('Aucune photo à 360° trouvée à proximité. Choisis une autre scène.', 'No nearby 360° photo found. Choose another scene.');
     case 'limit': return t('Mapillary reçoit trop de demandes. Réessaie plus tard.', 'Mapillary is busy. Try again later.');
@@ -230,8 +281,14 @@ function failure(error) {
 $('menu').onsubmit = async event => {
   event.preventDefault();
   if (session) return;
-  const id = photoKey();
+  const video = videoMode();
+  const id = video ? youtubeId($('video-link').value) : photoKey();
   if (!id) {
+    if (video) {
+      $('message').textContent = t('Colle un lien YouTube valide ou choisis la vidéo d’essai.', 'Paste a valid YouTube link or choose the sample video.');
+      $('video-link').focus();
+      return;
+    }
     $('message').textContent = t('Entre un lien ou un numéro de photo Mapillary valide.', 'Enter a valid Mapillary link or photo ID.');
     $('custom').open = true;
     $('photo').focus();
@@ -242,7 +299,8 @@ $('menu').onsubmit = async event => {
   const custom = $('photo').value.trim();
   const place = custom ? null : selected.dataset;
   loading(true);
-  $('message').textContent = t('Recherche d’une photo à 360°…', 'Looking for a 360° photo…');
+  $('message').textContent = video ? t('Chargement de YouTube…', 'Loading YouTube…')
+    : t('Recherche d’une photo à 360°…', 'Looking for a 360° photo…');
   $('cancel').focus();
   if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
     document.documentElement.requestFullscreen().then(() => {
@@ -250,7 +308,29 @@ $('menu').onsubmit = async event => {
       else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     }).catch(() => {});
   }
+  function fail(error) {
+    if (signal.aborted) return;
+    leave();
+    $('message').textContent = failure(error);
+  }
   try {
+    if (video) {
+      await loadYouTube();
+      signal.throwIfAborted();
+      player.classList.add('video');
+      menu.hidden = true;
+      player.hidden = false;
+      $('left').disabled = $('right').disabled = true;
+      view = videoView($('view'), id, {
+        fail,
+        ready() { $('left').disabled = $('right').disabled = false; },
+        state(playing) {
+          $('playback').disabled = $('playback').hidden = false;
+          $('playback').textContent = playing ? 'Pause' : t('Lire', 'Play');
+        }
+      });
+      return;
+    }
     const photo = id === 'canal' ? {id, thumb_2048_url: canal} : await selectPanorama(id, place, signal);
     signal.throwIfAborted();
     const hd = photo.thumb_original_url;
@@ -273,8 +353,6 @@ $('menu').onsubmit = async event => {
       }).catch(() => {}); // Keep the initial panorama if the original is unavailable.
     }
   } catch (error) {
-    if (signal.aborted) return;
-    leave();
-    $('message').textContent = failure(error);
+    fail(error);
   }
 };
