@@ -1,0 +1,114 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
+const vm = require('node:vm');
+
+function viewer() {
+  const player = {
+    heading: 3,
+    getSphericalProperties() { return {yaw: this.heading}; },
+    setSphericalProperties(props) {
+      assert.equal(props.enableOrientationSensor, false);
+      this.heading = props.yaw ?? this.heading;
+    },
+    playVideo() { this.status = 1; this.events.onStateChange({data: 1}); },
+    pauseVideo() { this.status = 2; this.events.onStateChange({data: 2}); },
+    getPlayerState() { return this.status; },
+    destroy() { this.destroyed = true; }
+  };
+  const timers = new Set();
+  const app = vm.createContext({
+    URL,
+    location: {origin: 'https://example.com'},
+    document: {createElement: () => ({})},
+    setTimeout(fn) { timers.add(fn); return fn; },
+    clearTimeout(fn) { timers.delete(fn); },
+    YT: {
+      PlayerState: {PLAYING: 1},
+      Player: function(element, options) {
+        player.events = options.events;
+        player.vars = options.playerVars;
+        return player;
+      }
+    }
+  });
+  vm.runInContext(readFileSync(join(__dirname, '..', 'youtube.js'), 'utf8'), app);
+  const updates = [];
+  const view = app.videoView({replaceChildren() {}}, 'sPyAQQklc1s', {
+    ready() { updates.push('ready'); },
+    state(playing) { updates.push(playing); },
+    fail(error) { updates.push(error.message); }
+  });
+  return {app, view, timers, player, updates};
+}
+
+test('accept a single YouTube video without forwarding arbitrary iframe URLs', () => {
+  const {app} = viewer();
+  const id = 'sPyAQQklc1s';
+  for (const url of [id, 'https://youtu.be/' + id + '?si=abc', 'www.youtube.com/watch?v=' + id,
+    'https://youtube-nocookie.com/embed/' + id, 'https://m.youtube.com/live/' + id]) {
+    assert.equal(app.youtubeId(url), id);
+  }
+  for (const url of ['https://fakeyoutube.com/watch?v=' + id, 'https://youtube.com/playlist?list=' + id,
+    'https://youtube.com/watch?v=short', 'javascript:alert(1)', '']) {
+    assert.equal(app.youtubeId(url), '');
+  }
+});
+
+test('keep playback, keyboard and fullscreen controls on the gaze page', () => {
+  const {player} = viewer();
+  assert.equal(player.vars.controls, 0);
+  assert.equal(player.vars.disablekb, 1);
+  assert.equal(player.vars.fs, 0);
+  assert.equal(player.vars.playsinline, 1);
+});
+
+test('turn right through zero, respect a manual drag, pause and release the iframe', () => {
+  const {view, player, updates, timers} = viewer();
+  player.events.onReady();
+  assert.deepEqual(updates, [false, true, 'ready']);
+  view.startTurn();
+  view.turn(5);
+  assert.equal(player.heading, 358);
+  player.heading = 355;
+  view.startTurn();
+  view.turn(-10);
+  assert.equal(player.heading, 5);
+  view.toggle();
+  assert.equal(player.status, 2);
+  view.toggle();
+  assert.equal(player.status, 1);
+  view.dispose();
+  assert.equal(player.destroyed, true);
+  assert.equal(timers.size, 0);
+  player.events.onError({data: 150});
+  assert.equal(updates.at(-1), true);
+});
+
+test('allow delayed spherical metadata and stop polling when paused', () => {
+  const {player, timers, updates} = viewer();
+  player.getSphericalProperties = () => ({});
+  player.events.onReady();
+  assert.equal(timers.size, 1);
+  player.pauseVideo();
+  assert.equal(timers.size, 0);
+  player.getSphericalProperties = () => ({yaw: 0});
+  player.playVideo();
+  assert.equal(updates.at(-1), 'ready');
+});
+
+test('distinguish unsupported rotation and an embed denied by the owner', () => {
+  const {player, timers, updates} = viewer();
+  player.getSphericalProperties = () => ({});
+  player.events.onReady();
+  for (let i = 0; i < 35 && timers.size; i++) {
+    const next = timers.values().next().value;
+    timers.delete(next);
+    next();
+  }
+  assert.equal(updates.at(-1), 'not360');
+  const other = viewer();
+  other.player.events.onError({data: 150});
+  assert.equal(other.updates.at(-1), 'embed');
+});
