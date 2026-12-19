@@ -60,8 +60,9 @@
     if (ready && !isAuto()) {
       const hint = message.hidden ? '' : [$('messageTitle').textContent,
         ...[...$('instructions').children].map(p => p.textContent.trim().replace(/[.!]$/, ''))].join('. ') + '. ';
+      const announceKey = name === 'continueStory' || (config.access === 'dual' && gameStep());
       const keys = second ? key(which) + ', ' + text + '. ' + key('secondary') + ', ' + second :
-        (config.access === 'dual' && gameStep() ? key(which) + ', ' : '') + text;
+        (announceKey ? key(which) + ', ' : '') + text;
       speak(hint + keys);
     } else if (!ready) silencePrompt();
   }
@@ -171,24 +172,31 @@
       if (isAuto()) {
         prompt('reading', null);
         const duration = Math.max(3800, caption.textContent.length * (lang === 'ja' ? 190 : 65));
-        after(duration, done);
+        after(duration, () => done(false));
         task.readingTime = duration;
       } else if (caption.scrollTop + caption.clientHeight + 1 < caption.scrollHeight) {
         prompt('next', () => {
           caption.scrollTop += Math.max(48, caption.clientHeight - 48);
           textOnly();
         });
-      } else if (part === 1) done();
-      else prompt('next', done);
+      } else done(false);
     }
     if (config.muted) return textOnly();
     prompt('listen', null);
     playMedia(voice, '../../narration/samurai/scene' + current() + 'p' + part + suffix + '.mp3',
       ok => {
         if (part === 1) narrated = ok;
-        if (ok) done();
-        else textOnly();
+        if (!ok) return textOnly();
+        followCaption(1);
+        done(true);
       });
+  }
+
+  // Each scene boundary needs its own press, including the return from a challenge.
+  function continueStory() {
+    const upcoming = route[index + 1];
+    if (isAuto() || !upcoming) return next();
+    prompt('continueStory', next, t(games.includes(upcoming) ? 'toChallenge' : 'continueStory'));
   }
 
   function startScene(number) {
@@ -202,18 +210,22 @@
     displayCaption(first);
     function movie() {
       prompt('watching', null);
-      if (hasMovie.has(number) && !config.reducedMotion) {
-        video.hidden = false;
-        video.volume = .35;
-        playMedia(video, '../../animations/samurai/scene' + number + '.mp4', next);
-      } else after(650, next);
+      video.hidden = false;
+      video.volume = .35;
+      playMedia(video, '../../animations/samurai/scene' + number + '.mp4', continueStory);
+    }
+    function afterReading(heardNarration) {
+      if (!hasMovie.has(number) || config.reducedMotion) return continueStory();
+      // Give silent readers time to finish before the video covers the caption.
+      if (!heardNarration && !isAuto()) prompt('playVideo', movie);
+      else movie();
     }
     function color() {
       image.classList.add('colored');
       prompt('wait', null);
       after(config.reducedMotion ? 300 : 4950, () => {
         displayCaption(second);
-        const finish = () => read(2, movie);
+        const finish = () => read(2, afterReading);
         if (guided || isAuto()) finish();
         else prompt('more', finish);
       });
@@ -312,7 +324,7 @@
     if (progress >= goal) {
       closing = true;
       prompt('complete', null);
-      after(activeGame === 'lamp' && !config.reducedMotion ? 3300 : 1800, next);
+      after(activeGame === 'lamp' && !config.reducedMotion ? 3300 : 1800, continueStory);
       return;
     }
     const s = api.getState();
@@ -443,7 +455,7 @@
   function activate(which, assisted = false) {
     if (paused || !isPlaying() || action.dataset.ready !== 'true') return;
     idle = 0;
-    if (!gameStep()) {
+    if (!gameStep() || closing) {
       const run = advance;
       advance = null;
       run?.();
@@ -480,7 +492,7 @@
     idle = 0;
     lastFrame = performance.now();
     if (fn === home) return home();
-    if (isAuto() && !gameStep() && advance) showPrompt(action.dataset.action, true, $('actionText').textContent);
+    if (isAuto() && advance) showPrompt(action.dataset.action, true, $('actionText').textContent);
     if (fn && fn !== assistOnce) fn();
     else {
       api?.pause(false);
@@ -604,10 +616,16 @@
     if (config.access === 'dual' && activeGame === 'cherry' && event.clientX >= innerWidth / 2) return 'secondary';
     return action.dataset.which;
   }
+  // A release can generate a click after the next prompt has already appeared.
+  // Decide whether to use that click when the press begins.
+  let ignorePointerClick = false;
   document.addEventListener('pointerdown', () => { keyboardNav = false; });
   player.addEventListener('pointerdown', e => {
     if (!e.isPrimary || e.button !== 0 || e.target.closest('#pauseButton, #previousButton') || paused) return;
-    if (activeGame === 'meditation' && ['hold','release'].includes(config.chargeMode) && config.access !== 'dual') {
+    const holdToCharge = !closing && activeGame === 'meditation' &&
+      ['hold','release'].includes(config.chargeMode) && config.access !== 'dual';
+    ignorePointerClick = holdToCharge || action.dataset.ready !== 'true';
+    if (holdToCharge) {
       e.preventDefault();
       player.setPointerCapture(e.pointerId);
       down(e.pointerId, pointerSide(e));
@@ -619,7 +637,7 @@
   player.addEventListener('click', e => {
     if (e.target.closest('#pauseButton, #previousButton') || paused) return;
     // detail 0 is the activation generated by an assistive technology or keyboard.
-    if (e.detail && activeGame === 'meditation' && ['hold','release'].includes(config.chargeMode) && config.access !== 'dual') return;
+    if (e.detail && ignorePointerClick) return;
     down('click', pointerSide(e));
     up('click');
   });
