@@ -40,7 +40,7 @@ test('turning left and right across the seam covers the canvas in both direction
   const draws = [];
   const canvas = {width: 803, height: 600, getContext: () => ({drawImage: (...args) => draws.push(args)})};
   const image = {naturalWidth: 4096, naturalHeight: 2048};
-  const renderer = app.strips(canvas, image, 0);
+  const renderer = app.strips(canvas, image);
   for (const x of [-.001, 0, 1.001]) {
     draws.length = 0;
     renderer.draw(app.wrap(x));
@@ -70,4 +70,38 @@ test('upgrading an image and rotating the device keep the same heading', () => {
   view.resize();
   view.turn(-90);
   assert.deepEqual(positions, [.875, .125, .125, .125, .875]);
+});
+
+test('photo pitch survives a resolution upgrade and reverses immediately at the poles', () => {
+  const app = viewer({
+    document: {createElement: () => ({})}, innerWidth: 1024, innerHeight: 768, devicePixelRatio: 1
+  });
+  const samples = [];
+  app.globe = () => ({draw: (x, tilt) => samples.push([x, tilt]), dispose() {}});
+  const view = app.panoramaView({replaceChildren() {}}, .25, .5);
+  const image = {crossOrigin: 'anonymous'};
+  view.show(image);
+  view.turn(0, 45);
+  view.show(image);
+  assert.deepEqual(samples.at(-1), [.25, Math.PI / 4]);
+  view.turn(0, 90);
+  assert.deepEqual(samples.at(-1), [.25, Math.PI / 2]);
+  view.turn(0, -45);
+  assert.deepEqual(samples.at(-1), [.25, Math.PI / 4]);
+  view.turn(0, -180);
+  assert.deepEqual(samples.at(-1), [.25, -Math.PI / 2]);
+});
+
+test('2D fallback stays inside the source at both vertical limits', () => {
+  const app = viewer();
+  const image = {naturalWidth: 4096, naturalHeight: 2048};
+  const ctx = {
+    drawImage(image, x, y, w, h) {
+      assert.ok(y >= -1e-9 && y + h <= image.naturalHeight + 1e-9);
+    }
+  };
+  for (const [width, height] of [[360, 800], [1280, 720]]) {
+    const renderer = app.strips({width, height, getContext: () => ctx}, image);
+    for (const sign of [-1, 1]) renderer.draw(.5, sign * renderer.maxTilt());
+  }
 });

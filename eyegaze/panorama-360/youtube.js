@@ -52,6 +52,7 @@ function videoView(container, id, {ready, state, fail}) {
   let closed = false;
   let spherical = false;
   let yaw = 0;
+  let pitch = 0;
   let checks = 0;
   let checkTimer;
   let retried = false;
@@ -109,13 +110,17 @@ function videoView(container, id, {ready, state, fail}) {
   });
   return {
     startTurn() {
-      const current = player.getSphericalProperties?.()?.yaw;
-      if (Number.isFinite(current)) yaw = current;
+      const current = player.getSphericalProperties?.();
+      if (Number.isFinite(current?.yaw)) yaw = current.yaw;
+      if (Number.isFinite(current?.pitch)) pitch = current.pitch;
     },
-    turn(degrees) {
+    turn(horizontal, vertical = 0) {
       if (!spherical) return;
-      yaw = (yaw - degrees + 360) % 360;
-      player.setSphericalProperties({yaw, enableOrientationSensor: false});
+      const nextPitch = Math.max(-90, Math.min(90, pitch + vertical));
+      if (!horizontal && nextPitch === pitch) return;
+      yaw = (yaw - horizontal + 360) % 360;
+      pitch = nextPitch;
+      player.setSphericalProperties({yaw, pitch, enableOrientationSensor: false});
     },
     toggle() {
       if (player.getPlayerState() === YT.PlayerState.PLAYING) player.pauseVideo();

@@ -20,7 +20,20 @@ let input;
 let frame;
 let timer;
 const t = (fr, en) => english ? en : fr;
-const direction = button => button === $('left') ? -1 : 1;
+const arrows = {
+  ArrowLeft: $('left'), ArrowRight: $('right'), ArrowUp: $('up'), ArrowDown: $('down')
+};
+const directions = {left: [-1, 0], right: [1, 0], up: [0, 1], down: [0, -1]};
+
+function enableArrows(enabled) {
+  for (const button of Object.values(arrows)) button.disabled = !enabled;
+}
+
+function moveView(button, degrees) {
+  const [horizontal, vertical] = directions[button.id];
+  view.turn(horizontal * degrees, vertical * degrees);
+}
+
 const videoMode = () => $('video-mode').checked;
 const videoLink = id => 'https://www.youtube.com/watch?v=' + id;
 
@@ -72,9 +85,6 @@ function preview() {
   $('videos').hidden = !video;
   $('video-credit').hidden = true;
   $('message').textContent = '';
-  $('control-panel-instructions').textContent = video
-    ? t('Fixe une flèche pour tourner. Regarde la vidéo pour arrêter la rotation.', 'Look at an arrow to turn. Look back at the video to stop turning.')
-    : t('Fixe une flèche pour tourner. Regarde à nouveau la photo pour t’arrêter.', 'Look at an arrow to turn. Look back at the photo to stop.');
   if (video) {
     const id = youtubeId($('video-link').value);
     $('art').src = id === lionsId ? 'savanna.svg' : '../../gaming/promenade/custom.svg';
@@ -104,6 +114,8 @@ function translate() {
     el.textContent = t(el.dataset.fr, el.dataset.en);
   }
   $('left').ariaLabel = t('Tourner à gauche', 'Turn left');
+  $('up').ariaLabel = t('Regarder en haut', 'Look up');
+  $('down').ariaLabel = t('Regarder en bas', 'Look down');
   $('right').ariaLabel = t('Tourner à droite', 'Turn right');
   preview();
 }
@@ -174,11 +186,11 @@ function aim(button, source) {
     if (playback) return view.toggle();
     view.startTurn?.();
     button.classList.add('turning');
-    const speed = direction(button) * Number($('speed').value);
+    const speed = Number($('speed').value);
     let last = performance.now();
     function turn(now) {
       const dt = Math.max(0, Math.min(100, now - last));
-      view.turn(speed * dt / 1000);
+      moveView(button, speed * dt / 1000);
       last = now;
       frame = requestAnimationFrame(turn);
     }
@@ -208,7 +220,7 @@ for (const button of player.querySelectorAll('button')) {
   button.onclick = event => {
     if (!event.detail && view) {
       view.startTurn?.();
-      view.turn(direction(button) * 10);
+      moveView(button, 10);
     }
   };
 }
@@ -223,12 +235,12 @@ window.addEventListener('resize', () => {
 });
 window.addEventListener('keydown', event => {
   if (session && event.key === 'Escape') return leave();
-  if (!view || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+  if (!view || !Object.hasOwn(arrows, event.key)) return;
   event.preventDefault();
-  if (!event.repeat) aim(event.key === 'ArrowLeft' ? $('left') : $('right'), 'keyboard');
+  if (!event.repeat) aim(arrows[event.key], 'keyboard');
 });
 window.addEventListener('keyup', event => {
-  if (input === 'keyboard' && event.key === (target === $('left') ? 'ArrowLeft' : 'ArrowRight')) stop();
+  if (input === 'keyboard' && arrows[event.key] === target) stop();
 });
 
 function loading(active) {
@@ -247,7 +259,7 @@ function leave() {
   view = null;
   player.classList.remove('video', 'playing');
   $('playback').hidden = $('playback').disabled = true;
-  $('left').disabled = $('right').disabled = false;
+  enableArrows(true);
   player.hidden = true;
   menu.hidden = false;
   loading(false);
@@ -320,10 +332,10 @@ $('menu').onsubmit = async event => {
       player.classList.add('video');
       menu.hidden = true;
       player.hidden = false;
-      $('left').disabled = $('right').disabled = true;
+      enableArrows(false);
       view = videoView($('view'), id, {
         fail,
-        ready() { $('left').disabled = $('right').disabled = false; },
+        ready() { enableArrows(true); },
         state(playing) {
           player.classList.toggle('playing', playing);
           $('playback').disabled = $('playback').hidden = false;

@@ -64,9 +64,8 @@ async function panoramaImage(url, signal) {
   }
 }
 
-// Project a camera ray through each pixel. Rotate about the vertical axis
-// at a fixed elevation, so turning never drifts toward the poles.
-function globe(canvas, image, tilt) {
+// Project a camera ray through each pixel at the current yaw and pitch.
+function globe(canvas, image) {
   const gl = canvas.getContext('webgl2', {alpha: false, antialias: false});
   if (!gl || image.naturalWidth > gl.getParameter(gl.MAX_TEXTURE_SIZE)) return null;
   const program = gl.createProgram();
@@ -108,9 +107,10 @@ function globe(canvas, image, tilt) {
   if (gl.getError() !== gl.NO_ERROR) return null;
   const heading = gl.getUniformLocation(program, 'heading');
   const size = gl.getUniformLocation(program, 'halfSize');
-  gl.uniform1f(gl.getUniformLocation(program, 'tilt'), tilt);
+  const pitch = gl.getUniformLocation(program, 'tilt');
   return {
-    draw(x) {
+    draw(x, tilt) {
+      gl.uniform1f(pitch, tilt);
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.uniform2f(size, canvas.width / 2, canvas.height / 2);
       gl.uniform1f(heading, x);
@@ -125,12 +125,16 @@ function globe(canvas, image, tilt) {
 
 // Approximate the projection in narrow strips on devices without WebGL.
 // Split the strip crossing the seam instead of clipping the last column.
-function strips(canvas, image, tilt) {
+function strips(canvas, image) {
   const ctx = canvas.getContext('2d', {alpha: false});
   const w = image.naturalWidth;
   const h = image.naturalHeight;
   return {
-    draw(x) {
+    // Keep every source strip inside the image, even at the poles.
+    maxTilt() {
+      return Math.PI / 2 - Math.atan(canvas.height / Math.max(canvas.width, canvas.height));
+    },
+    draw(x, tilt = 0) {
       const {width, height} = canvas;
       const f = Math.max(width, height) / 2;
       const longitude = offset => Math.atan((offset - width / 2) / f) / (2 * Math.PI);
@@ -152,21 +156,24 @@ function strips(canvas, image, tilt) {
 }
 
 function panoramaView(container, x, y) {
-  const tilt = Math.PI * (.5 - Math.min(.7, Math.max(.3, y)));
+  let tilt = Math.PI * (.5 - Math.min(1, Math.max(0, y)));
+  let limit;
   let canvas, renderer;
   function resize() {
     const scale = Math.min(devicePixelRatio, 2, 2880 / Math.max(innerWidth, innerHeight));
     canvas.width = Math.round(innerWidth * scale);
     canvas.height = Math.round(innerHeight * scale);
-    renderer.draw(x);
+    limit = renderer.maxTilt?.() ?? Math.PI / 2;
+    tilt = Math.max(-limit, Math.min(limit, tilt));
+    renderer.draw(x, tilt);
   }
   function show(image, fallback = false) {
     let next = document.createElement('canvas');
     let projection;
-    if (image.crossOrigin && !fallback) projection = globe(next, image, tilt);
+    if (image.crossOrigin && !fallback) projection = globe(next, image);
     if (!projection) {
       next = document.createElement('canvas');
-      projection = strips(next, image, tilt);
+      projection = strips(next, image);
     } else {
       next.onwebglcontextlost = () => {
         if (canvas === next) show(image, true);
@@ -180,9 +187,12 @@ function panoramaView(container, x, y) {
   }
   return {
     show, resize,
-    turn(degrees) {
-      x = wrap(x + degrees / 360);
-      renderer.draw(x);
+    turn(horizontal, vertical = 0) {
+      const nextTilt = Math.max(-limit, Math.min(limit, tilt + vertical * Math.PI / 180));
+      if (!horizontal && tilt === nextTilt) return;
+      tilt = nextTilt;
+      x = wrap(x + horizontal / 360);
+      renderer.draw(x, tilt);
     },
     dispose() {
       renderer?.dispose();

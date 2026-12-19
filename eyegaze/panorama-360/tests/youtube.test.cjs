@@ -7,10 +7,12 @@ const vm = require('node:vm');
 function viewer() {
   const player = {
     heading: 3,
-    getSphericalProperties() { return {yaw: this.heading}; },
+    pitch: 0,
+    getSphericalProperties() { return {yaw: this.heading, pitch: this.pitch}; },
     setSphericalProperties(props) {
       assert.equal(props.enableOrientationSensor, false);
       this.heading = props.yaw ?? this.heading;
+      this.pitch = props.pitch ?? this.pitch;
     },
     playVideo() { this.status = 1; this.events.onStateChange({data: 1}); },
     pauseVideo() { this.status = 2; this.events.onStateChange({data: 2}); },
@@ -111,4 +113,23 @@ test('distinguish unsupported rotation and an embed denied by the owner', () => 
   const other = viewer();
   other.player.events.onError({data: 150});
   assert.equal(other.updates.at(-1), 'embed');
+});
+
+test('look up and down from the current pitch without flipping over the poles', () => {
+  const {view, player} = viewer();
+  player.events.onReady();
+  player.pitch = 30;
+  view.startTurn();
+  view.turn(0, 5);
+  assert.equal(player.pitch, 35);
+  assert.equal(player.heading, 3);
+  view.turn(0, 65);
+  assert.equal(player.pitch, 90);
+  view.turn(12);
+  assert.equal(player.pitch, 90);
+  assert.equal(player.heading, 351);
+  view.turn(0, -200);
+  assert.equal(player.pitch, -90);
+  view.turn(0, 5);
+  assert.equal(player.pitch, -85);
 });
