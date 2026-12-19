@@ -83,7 +83,11 @@ function videoView(container, id, {ready, state, fail}) {
 
   player = new YT.Player(mount, {
     width: '100%', height: '100%', videoId: id,
-    playerVars: {origin: location.origin, playsinline: 1, fs: 0, rel: 0},
+    // Fullscreen belongs to the page so the gaze controls stay visible.
+    playerVars: {
+      origin: location.origin, playsinline: 1, fs: 0, rel: 0,
+      controls: 0, disablekb: 1, iv_load_policy: 3
+    },
     events: {
       onReady() {
         if (closed) return;

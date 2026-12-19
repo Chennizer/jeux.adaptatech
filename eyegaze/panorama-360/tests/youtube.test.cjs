@@ -28,6 +28,7 @@ function viewer() {
       PlayerState: {PLAYING: 1},
       Player: function(element, options) {
         player.events = options.events;
+        player.vars = options.playerVars;
         return player;
       }
     }
@@ -53,6 +54,14 @@ test('accept a single YouTube video without forwarding arbitrary iframe URLs', (
     'https://youtube.com/watch?v=short', 'javascript:alert(1)', '']) {
     assert.equal(app.youtubeId(url), '');
   }
+});
+
+test('keep playback, keyboard and fullscreen controls on the gaze page', () => {
+  const {player} = viewer();
+  assert.equal(player.vars.controls, 0);
+  assert.equal(player.vars.disablekb, 1);
+  assert.equal(player.vars.fs, 0);
+  assert.equal(player.vars.playsinline, 1);
 });
 
 test('turn right through zero, respect a manual drag, pause and release the iframe', () => {

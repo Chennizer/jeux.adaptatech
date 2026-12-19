@@ -245,7 +245,7 @@ function leave() {
   stop();
   view?.dispose();
   view = null;
-  player.classList.remove('video');
+  player.classList.remove('video', 'playing');
   $('playback').hidden = $('playback').disabled = true;
   $('left').disabled = $('right').disabled = false;
   player.hidden = true;
@@ -325,6 +325,7 @@ $('menu').onsubmit = async event => {
         fail,
         ready() { $('left').disabled = $('right').disabled = false; },
         state(playing) {
+          player.classList.toggle('playing', playing);
           $('playback').disabled = $('playback').hidden = false;
           $('playback').textContent = playing ? 'Pause' : t('Lire', 'Play');
         }
