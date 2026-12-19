@@ -65,9 +65,9 @@ async function panoramaImage(url, signal) {
 }
 
 // Project a camera ray through each pixel at the current yaw and pitch.
-function globe(canvas, image) {
+function globe(canvas, image, layout) {
   const gl = canvas.getContext('webgl2', {alpha: false, antialias: false});
-  if (!gl || image.naturalWidth > gl.getParameter(gl.MAX_TEXTURE_SIZE)) return null;
+  if (!gl || (image.videoWidth || image.naturalWidth) > gl.getParameter(gl.MAX_TEXTURE_SIZE)) return null;
   const program = gl.createProgram();
   function shader(type, code) {
     const part = gl.createShader(type);
@@ -86,11 +86,44 @@ function globe(canvas, image) {
     uniform sampler2D photo;
     uniform vec2 halfSize;
     uniform float heading, tilt;
+    uniform bool eac;
     out vec4 color;
+
+    // YouTube equi-angular cubemap. The first row holds left/front/right.
+    // The second row holds rotated bottom/back/top faces.
+    vec2 cubeUV(vec3 ray) {
+      vec3 a = abs(ray);
+      vec2 face, p;
+      if (a.x > a.y && a.x > a.z) {
+        face = vec2(ray.x > 0. ? 2. : 0., 0.);
+        p = vec2(-sign(ray.x) * ray.z, -ray.y) / a.x;
+      } else if (a.y > a.z) {
+        face = vec2(ray.y > 0. ? 2. : 0., 1.);
+        p = vec2(sign(ray.y) * ray.z, -ray.x) / a.y;
+      } else if (ray.z > 0.) {
+        face = vec2(1., 0.);
+        p = vec2(ray.x, -ray.y) / a.z;
+      } else {
+        face = vec2(1., 1.);
+        p = vec2(ray.y, -ray.x) / a.z;
+      }
+      vec2 uv = .5 + atan(p) * (2. / 3.14159265359);
+      // Two guard pixels at either side and above/below each row.
+      vec2 pad = 2. / vec2(textureSize(photo, 0));
+      return vec2(pad.x + (uv.x + face.x) * (1. - 2. * pad.x) / 3.,
+                  pad.y + uv.y * (.5 - 2. * pad.y) + .5 * face.y);
+    }
+
     void main() {
       vec2 p = (gl_FragCoord.xy - halfSize) / max(halfSize.x, halfSize.y);
       float y = p.y * cos(tilt) + sin(tilt);
       float z = cos(tilt) - p.y * sin(tilt);
+      if (eac) {
+        float yaw = (heading - .5) * 6.28318530718;
+        vec3 ray = vec3(p.x * cos(yaw) + z * sin(yaw), y, z * cos(yaw) - p.x * sin(yaw));
+        color = texture(photo, cubeUV(ray));
+        return;
+      }
       float u = heading + atan(p.x, z) / 6.28318530718;
       float v = .5 - atan(y, length(vec2(p.x, z))) / 3.14159265359;
       color = texture(photo, vec2(u, v));
@@ -108,7 +141,11 @@ function globe(canvas, image) {
   const heading = gl.getUniformLocation(program, 'heading');
   const size = gl.getUniformLocation(program, 'halfSize');
   const pitch = gl.getUniformLocation(program, 'tilt');
+  gl.uniform1i(gl.getUniformLocation(program, 'eac'), layout === 'eac' ? 1 : 0);
   return {
+    update() {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    },
     draw(x, tilt) {
       gl.uniform1f(pitch, tilt);
       gl.viewport(0, 0, canvas.width, canvas.height);
@@ -155,7 +192,7 @@ function strips(canvas, image) {
   };
 }
 
-function panoramaView(container, x, y) {
+function panoramaView(container, x, y, videoLayout) {
   let tilt = Math.PI * (.5 - Math.min(1, Math.max(0, y)));
   let limit;
   let canvas, renderer;
@@ -170,11 +207,12 @@ function panoramaView(container, x, y) {
   function show(image, fallback = false) {
     let next = document.createElement('canvas');
     let projection;
-    if (image.crossOrigin && !fallback) projection = globe(next, image);
+    if ((image.crossOrigin || videoLayout) && !fallback) projection = globe(next, image, videoLayout);
     if (!projection) {
+      if (videoLayout) throw new Error('webgl');
       next = document.createElement('canvas');
       projection = strips(next, image);
-    } else {
+    } else if (!videoLayout) {
       next.onwebglcontextlost = () => {
         if (canvas === next) show(image, true);
       };
@@ -187,6 +225,10 @@ function panoramaView(container, x, y) {
   }
   return {
     show, resize,
+    refresh() {
+      renderer.update();
+      renderer.draw(x, tilt);
+    },
     turn(horizontal, vertical = 0) {
       const nextTilt = Math.max(-limit, Math.min(limit, tilt + vertical * Math.PI / 180));
       if (!horizontal && tilt === nextTilt) return;

@@ -34,7 +34,7 @@ function moveView(button, degrees) {
   view.turn(horizontal * degrees, vertical * degrees);
 }
 
-const videoMode = () => $('video-mode').checked;
+const videoMode = () => $('video-mode').checked || $('file-mode').checked;
 const videoLink = id => 'https://www.youtube.com/watch?v=' + id;
 
 function settings() {
@@ -82,9 +82,16 @@ function showCredits(photo) {
 function preview() {
   const video = videoMode();
   $('photos').hidden = $('custom').hidden = $('photo-credit').hidden = video;
-  $('videos').hidden = !video;
+  $('videos').hidden = !$('video-mode').checked;
+  $('local').hidden = !$('file-mode').checked;
   $('video-credit').hidden = true;
   $('message').textContent = '';
+  if ($('file-mode').checked) {
+    $('art').src = '../../gaming/promenade/arashiyama.svg';
+    $('title').textContent = t('Ma vidéo 360°', 'My 360° video');
+    $('place').textContent = t('Sur cet appareil', 'On this device');
+    return;
+  }
   if (video) {
     const id = youtubeId($('video-link').value);
     $('art').src = id === lionsId ? 'savanna.svg' : '../../gaming/promenade/custom.svg';
@@ -142,6 +149,7 @@ function example(value) {
 $('original').onclick = () => example('300943088210479');
 $('canal').onclick = () => example(canal);
 $('transition').onchange = preview;
+$('video-file').onchange = preview;
 $('video-link').oninput = preview;
 $('lions').onclick = () => {
   $('video-link').value = videoLink(lionsId);
@@ -149,7 +157,10 @@ $('lions').onclick = () => {
   start.focus();
 };
 const params = new URLSearchParams(location.hash.slice(1));
-if (params.has('youtube')) {
+if (params.has('local')) {
+  $('file-mode').checked = true;
+  if (params.get('local') === 'equirect') $('projection').value = 'equirect';
+} else if (params.has('youtube')) {
   $('video-mode').checked = true;
   $('video-link').value = params.get('youtube');
 }
@@ -279,6 +290,8 @@ $('playback').onclick = () => {
 
 function failure(error) {
   switch (error.message) {
+    case 'file': return t('Le navigateur ne peut pas lire ce fichier. Essaie un MP4 en H.264 ou un WebM.', 'This browser cannot play the file. Try an H.264 MP4 or WebM.');
+    case 'webgl': return t('Le rendu 360° nécessite WebGL 2. Active l’accélération graphique ou essaie une résolution plus faible.', '360° playback needs WebGL 2. Enable graphics acceleration or try a lower resolution.');
     case 'not360': return t('La rotation est indisponible. Vérifie que la vidéo est à 360° ou essaie Chrome sur ordinateur.', 'Rotation unavailable. Check that this is a 360° video or try desktop Chrome.');
     case 'embed': return t('Le propriétaire limite la lecture sur les autres sites. Choisis une autre vidéo.', 'The owner restricts playback on other sites. Choose another video.');
     case 'youtube': return t('Impossible de lire cette vidéo YouTube. Vérifie le lien ou essaie une autre vidéo.', 'Unable to play this YouTube video. Check the link or try another video.');
@@ -294,8 +307,15 @@ $('menu').onsubmit = async event => {
   event.preventDefault();
   if (session) return;
   const video = videoMode();
-  const id = video ? youtubeId($('video-link').value) : photoKey();
-  if (!id) {
+  const local = $('file-mode').checked;
+  const file = $('video-file').files[0];
+  if (local && !file) {
+    $('message').textContent = t('Choisis une vidéo 360° sur cet appareil.', 'Choose a 360° video on this device.');
+    $('video-file').focus();
+    return;
+  }
+  const id = local ? null : video ? youtubeId($('video-link').value) : photoKey();
+  if (!local && !id) {
     if (video) {
       $('message').textContent = t('Colle un lien YouTube valide ou choisis la vidéo d’essai.', 'Paste a valid YouTube link or choose the sample video.');
       $('video-link').focus();
@@ -311,7 +331,7 @@ $('menu').onsubmit = async event => {
   const custom = $('photo').value.trim();
   const place = custom ? null : selected.dataset;
   loading(true);
-  $('message').textContent = video ? t('Chargement de YouTube…', 'Loading YouTube…')
+  $('message').textContent = video ? t('Chargement de la vidéo…', 'Loading video…')
     : t('Recherche d’une photo à 360°…', 'Looking for a 360° photo…');
   $('cancel').focus();
   if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
@@ -327,13 +347,13 @@ $('menu').onsubmit = async event => {
   }
   try {
     if (video) {
-      await loadYouTube();
+      if (!local) await loadYouTube();
       signal.throwIfAborted();
       player.classList.add('video');
       menu.hidden = true;
       player.hidden = false;
       enableArrows(false);
-      view = videoView($('view'), id, {
+      const events = {
         fail,
         ready() { enableArrows(true); },
         state(playing) {
@@ -341,7 +361,11 @@ $('menu').onsubmit = async event => {
           $('playback').disabled = $('playback').hidden = false;
           $('playback').textContent = playing ? 'Pause' : t('Lire', 'Play');
         }
-      });
+      };
+      const yaw = Number(params.get('yaw'));
+      view = local
+        ? localVideoView($('view'), file, $('projection').value, Number.isFinite(yaw) ? yaw : 0, events)
+        : videoView($('view'), id, events);
       return;
     }
     const photo = id === 'canal' ? {id, thumb_2048_url: canal} : await selectPanorama(id, place, signal);
