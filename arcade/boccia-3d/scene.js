@@ -1,0 +1,276 @@
+import * as T from '../../pedagogique/developpement-cerebral/vendor/three.module.min.js';
+import { buildArena, grain, texture } from './arena.js';
+import { RAMP, RADIUS, position, target } from './match.js';
+
+const colors = { red: '#fa2937', blue: '#2373fb', white: '#fffef7' };
+const up = new T.Vector3(0, 1, 0);
+const lime = 0xe0ff54;
+
+// Truncate the vertices of an icosahedron to get the stitched pentagonal
+// and hexagonal panels of a leather ball, then unwrap the seams onto a map.
+function seams(ctx, w, h) {
+  const geometry = new T.IcosahedronGeometry(1);
+  const vertices = geometry.attributes.position;
+  const edges = new Map();
+  function edge(a, b) {
+    const key = [a, b].map(v => v.toArray().map(n => n.toFixed(3)).join(',')).sort().join('/');
+    edges.set(key, [a, b]);
+  }
+  for (let i = 0; i < vertices.count; i += 3) {
+    const tri = [0, 1, 2].map(j => new T.Vector3().fromBufferAttribute(vertices, i + j));
+    tri.forEach((a, j) => {
+      const b = tri[(j + 1) % 3], c = tri[(j + 2) % 3];
+      const start = a.clone().lerp(b, 1 / 3);
+      edge(start, b.clone().lerp(a, 1 / 3));
+      edge(start, a.clone().lerp(c, 1 / 3));
+    });
+  }
+  geometry.dispose();
+  const path = new Path2D();
+  for (const [a, b] of edges.values()) {
+    for (const offset of [-1, 0, 1]) {
+      let previous;
+      for (let i = 0; i <= 20; i++) {
+        const p = a.clone().lerp(b, i / 20).normalize();
+        let u = Math.atan2(p.z, -p.x) / (Math.PI * 2) + 0.5;
+        if (i) u += Math.round(previous - u);
+        previous = u;
+        const x = (u + offset) * w, y = Math.acos(p.y) / Math.PI * h;
+        if (!i) path.moveTo(x, y);
+        else path.lineTo(x, y);
+      }
+    }
+  }
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  for (const [width, color] of [[13, '#13040815'], [8, '#19020636'], [4, '#11060a77'], [2, '#150205a0']]) {
+    ctx.lineWidth = width;
+    ctx.strokeStyle = color;
+    ctx.stroke(path);
+  }
+  ctx.strokeStyle = '#ffffff70';
+  ctx.setLineDash([3, 5]);
+  ctx.lineWidth = 1.4;
+  ctx.stroke(path);
+}
+
+function ballMaterial(color) {
+  const map = texture(1024, 512, (ctx, w, h) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, w, h);
+    seams(ctx, w, h);
+    grain(ctx, w, h, 24);
+  });
+  return new T.MeshStandardMaterial({ map, roughness: 0.59, bumpMap: map, bumpScale: 0.00085 });
+}
+
+function flat(geometry, color, opacity = 1) {
+  return new T.Mesh(geometry, new T.MeshBasicMaterial({
+    color, opacity, transparent: opacity < 1, depthWrite: opacity === 1, side: T.DoubleSide
+  }));
+}
+
+function ring(outer, width, color, opacity) {
+  const mesh = flat(new T.RingGeometry(outer - width, outer, 64), color, opacity);
+  mesh.rotation.x = -Math.PI / 2;
+  return mesh;
+}
+
+function shadow(size) {
+  const map = texture(96, 96, ctx => {
+    const shade = ctx.createRadialGradient(48, 48, 0, 48, 48, 48);
+    shade.addColorStop(0, '#001220e8');
+    shade.addColorStop(0.45, '#00122080');
+    shade.addColorStop(1, '#00122000');
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, 96, 96);
+  });
+  const mesh = new T.Mesh(new T.PlaneGeometry(size, size),
+    new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false }));
+  mesh.rotation.x = -Math.PI / 2;
+  return mesh;
+}
+
+const height = 0.23;
+function buildRamp() {
+  const ramp = new T.Group();
+  function rail(x, y, width, thickness, color, metalness = 0.1) {
+    const material = new T.MeshStandardMaterial({ color, metalness, roughness: 0.43 });
+    const mesh = new T.Mesh(new T.BoxGeometry(width, thickness, 2.54), material);
+    mesh.position.set(x, y, 0.38);
+    ramp.add(mesh);
+  }
+  rail(0, -0.074, 0.45, 0.104, '#142034');
+  rail(0, -0.018, 0.335, 0.036, '#465c70');
+  rail(0, -0.003, 0.24, 0.012, '#233448');
+  for (const side of [-1, 1]) {
+    rail(0.186 * side, 0.014, 0.085, 0.14, '#162844');
+    rail(0.184 * side, 0.086, 0.087, 0.014, '#b2c9d4', 0.32);
+    rail(0.184 * side, 0.095, 0.063, 0.007, '#253952');
+    rail(0.183 * side, 0.1, 0.012, 0.004, lime);
+    rail(0.144 * side, 0.059, 0.012, 0.04, '#e9f6fc', 0.26);
+  }
+  ramp.rotation.x = -Math.atan(height / RAMP);
+  ramp.position.y = height;
+  return ramp;
+}
+
+function buildGuide(scene) {
+  const guide = new T.Group();
+  const dots = new T.InstancedMesh(new T.CircleGeometry(0.038, 12),
+    new T.MeshBasicMaterial({ color: 0xffffff }), 50);
+  const end = ring(0.29, 0.043, lime);
+  const fill = ring(0.25, 0.25, lime, 0.27);
+  const centre = ring(0.055, 0.055, lime);
+  end.add(fill, centre);
+  fill.rotation.x = centre.rotation.x = 0;
+  guide.add(dots, end);
+  scene.add(guide);
+  const matrix = new T.Matrix4().makeRotationX(-Math.PI / 2);
+  return function updateGuide(visible, aim) {
+    guide.visible = visible;
+    if (!visible) return;
+    const point = target(aim);
+    end.position.set(point.x, 0.015, -point.z);
+    dots.count = 0;
+    for (let d = aim.power * 0.11 - 0.45; d > RAMP; d -= 0.23) {
+      const p = position(aim.angle, d);
+      dots.setMatrixAt(dots.count++, matrix.setPosition(p.x, 0.012, -p.z));
+    }
+    dots.instanceMatrix.needsUpdate = true;
+    dots.frustumCulled = false;
+  };
+}
+
+export function createView(canvas, marker) {
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' });
+  renderer.setClearColor(0x12253c);
+  const scene = new T.Scene();
+  const sign = buildArena(scene);
+  const main = new T.PerspectiveCamera(46, 1, 0.03, 60);
+  const overhead = new T.OrthographicCamera(-4, 4, 6, -6, 0.1, 50);
+  overhead.position.set(0, 6, -4.6);
+  overhead.up.set(0, 0, -1);
+  overhead.lookAt(0, 0, -4.6);
+  const sun = new T.DirectionalLight(0xfff8f0, 2.08);
+  sun.position.set(-4, 7, 2);
+  const rim = new T.DirectionalLight(0xddfaff, 1.5);
+  rim.position.set(1, 4, -5);
+  scene.add(sun, rim, new T.HemisphereLight(0xe7f9ff, 0x667c92, 1.54));
+
+  const sphere = new T.SphereGeometry(RADIUS, 64, 40);
+  const materials = {};
+  for (const [team, color] of Object.entries(colors)) materials[team] = ballMaterial(color);
+  const ball = new T.Mesh(sphere, materials.red);
+  ball.rotation.set(0.48, -0.23, 0.24);
+  const pivot = new T.Group();
+  pivot.position.z = RAMP;
+  const ramp = buildRamp();
+  const contact = shadow(0.42);
+  contact.position.y = 0.01;
+  ramp.add(contact);
+  pivot.add(ramp, ball);
+  scene.add(pivot);
+  const halo = ring(0.52, 0.028, 0xffffff, 0.78);
+  const pool = ring(0.5, 0.5, 0xffffff, 0.12);
+  const updateGuide = buildGuide(scene);
+  scene.add(halo, pool);
+  const objects = new Map();
+  const shade = shadow(0.54);
+  const axis = new T.Vector3();
+  const pointer = new T.Vector2();
+  const ray = new T.Raycaster();
+  const floor = new T.Plane(up, 0);
+  const world = new T.Vector3();
+  let camera = main;
+
+  function resize() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio, Math.sqrt(2600000 / (w * h))));
+    renderer.setSize(w, h, false);
+    const ratio = w / h;
+    main.aspect = ratio;
+    // Reserve the actual HUD height at each end of the overhead court.
+    const upper = document.querySelector('.scoreboard').getBoundingClientRect().bottom + 12;
+    const lower = document.getElementById('status').getBoundingClientRect().top - 12;
+    const pixels = Math.max(1, lower - upper);
+    const depth = Math.max(5.38 * h / pixels, 3.45 / ratio);
+    overhead.position.z = -5 + (h - lower - upper) * depth / h;
+    main.fov = 46 + Math.max(0, 0.61 - pixels / h) * 70;
+    main.setViewOffset(w, h, 0, (h - lower - upper) * 0.10, w, h);
+    sign.visible = h >= 700 && w > 720 && ratio >= 1;
+    main.updateProjectionMatrix();
+    overhead.left = -depth * ratio;
+    overhead.right = depth * ratio;
+    overhead.top = depth;
+    overhead.bottom = -depth;
+    overhead.updateProjectionMatrix();
+  }
+  resize();
+
+  function aimPoint(x, y) {
+    const rect = canvas.getBoundingClientRect();
+    pointer.set(2 * (x - rect.left) / rect.width - 1, 1 - 2 * (y - rect.top) / rect.height);
+    ray.setFromCamera(pointer, camera);
+    // A tap on a visible ball should aim at its centre, not at the more
+    // distant patch of floor behind it along the same camera ray.
+    for (const [b, { mesh }] of objects) {
+      if (ray.ray.distanceToPoint(mesh.position) < RADIUS) return { x: b.x, z: b.z };
+    }
+    const hit = ray.ray.intersectPlane(floor, world);
+    if (!hit || hit.z > 0.3 || hit.z < -11 || Math.abs(hit.x) > 4.5) return null;
+    return { x: hit.x, z: -hit.z };
+  }
+
+  function syncBalls(balls) {
+    for (const [b, object] of objects) {
+      if (balls.includes(b)) continue;
+      scene.remove(object.mesh, object.shadow);
+      objects.delete(b);
+    }
+    for (const b of balls) {
+      let item = objects.get(b);
+      if (!item) {
+        const mesh = new T.Mesh(sphere, materials[b.team]);
+        const shadow = shade.clone();
+        scene.add(mesh, shadow);
+        item = { mesh, shadow };
+        objects.set(b, item);
+      } else {
+        const dx = b.x - item.mesh.position.x;
+        const dz = b.z + item.mesh.position.z;
+        const length = Math.hypot(dx, dz);
+        if (length) item.mesh.rotateOnWorldAxis(axis.set(-dz, 0, -dx).normalize(), length / RADIUS);
+      }
+      item.mesh.position.set(b.x, RADIUS, -b.z);
+      item.shadow.position.set(b.x + 0.03, 0.008, -b.z + 0.019);
+    }
+  }
+
+  function draw({ end, aim, top, ready, launch, follow }) {
+    camera = top ? overhead : main;
+    const narrow = Math.max(0, 1 - main.aspect);
+    main.position.set(0, 1.19 + follow * 3.1 + narrow * 1.7, 2.8 + narrow * 1.6 - follow * 0.6);
+    main.rotation.x = -0.264 - 0.31 * follow - narrow * 0.29;
+    main.updateMatrixWorld();
+    syncBalls(end.balls);
+    pivot.rotation.y = -aim.angle * Math.PI / 180;
+    pivot.visible = !top && follow < 0.9;
+    ball.visible = contact.visible = launch < 1;
+    ball.material = materials[end.turn];
+    ball.position.set(0, RADIUS + height * (1 - launch), -RAMP * launch);
+    ball.rotation.x = 0.48 - launch * Math.hypot(RAMP, height) / RADIUS;
+    contact.position.z = -launch * Math.hypot(RAMP, height);
+    updateGuide(ready, aim);
+    const jack = end.jack;
+    halo.position.set(jack.x, 0.013, -jack.z);
+    pool.position.set(jack.x, 0.011, -jack.z);
+    renderer.render(scene, camera);
+    world.set(jack.x, RADIUS * 2, -jack.z).project(camera);
+    marker.hidden = top;
+    marker.style.left = (world.x + 1) * 50 + '%';
+    marker.style.top = (1 - world.y) * 50 + '%';
+  }
+
+  return { resize, draw, aimPoint };
+}
