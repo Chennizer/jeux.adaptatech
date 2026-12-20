@@ -55,24 +55,6 @@
   init();
   viewer.hidden = false;
   viewer.parentElement.classList.add("interactive");
-  articles.forEach((section, i) => {
-    if (i === 0 || i === 8) return;
-    const replay = document.createElement("button");
-    replay.className = "replay";
-    Object.assign(replay.dataset, {
-      fr: "Revoir l’animation",
-      en: "Replay animation",
-      ja: "アニメーションを再生",
-    });
-    replay.textContent =
-      replay.dataset[document.documentElement.lang] || replay.dataset.fr;
-    replay.onclick = () => {
-      section.scrollIntoView({ block: "start", behavior: "instant" });
-      set(i);
-      change();
-    };
-    section.append(replay);
-  });
   function translate() {
     const lang = document.documentElement.lang;
     canvas.setAttribute(
