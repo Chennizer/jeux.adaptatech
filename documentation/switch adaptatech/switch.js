@@ -35,7 +35,6 @@
     if (step === i) return;
     stopPress();
     step = i;
-    $("colors").hidden = ![0, 1, 7, 8].includes(i);
     change();
   }
   function follow() {
@@ -76,14 +75,6 @@
   });
   function translate() {
     const lang = document.documentElement.lang;
-    const names = {
-      fr: ["Rouge", "Bleu", "Vert", "Jaune", "Violet"],
-      ja: ["赤", "青", "緑", "黄", "紫"],
-      en: ["Red", "Blue", "Green", "Yellow", "Purple"],
-    };
-    Array.from($("colors").children).forEach((b, i) =>
-      b.setAttribute("aria-label", (names[lang] || names.fr)[i]),
-    );
     canvas.setAttribute(
       "aria-label",
       { en: "Interactive 3D switch", ja: "3Dスイッチ" }[lang] ||
@@ -161,7 +152,7 @@
       steel = mat(0xbbc3c8, 0.28, 0.8),
       gold = mat(0xffbe55, 0.29, 0.72),
       paint = new T.MeshPhysicalMaterial({
-        color: 0xe93315,
+        color: 0x334ed4,
         roughness: 0.56,
         clearcoat: 0.13,
         clearcoatRoughness: 0.31,
@@ -507,14 +498,6 @@
         }
       });
     }
-    const palette = [
-      ["Vermilion", "#f43e21"],
-      ["Blue", "#334ed4"],
-      ["Green", "#00aa75"],
-      ["Yellow", "#ffbd13"],
-      ["Purple", "#9253ea"],
-    ];
-
     let yaw,
       pitch,
       zoom,
@@ -529,21 +512,6 @@
       manual = false,
       held = new Set(),
       pointers = new Map();
-    paint.color.set("#334ed4");
-    palette.forEach(([name, col], j) => {
-      let b = document.createElement("button");
-      b.style.setProperty("--c", col);
-      b.setAttribute("aria-label", name);
-      b.setAttribute("aria-pressed", j === 1);
-      b.onclick = () => {
-        paint.color.set(col);
-        for (let x of $("colors").children)
-          x.setAttribute("aria-pressed", x === b);
-        dirty = true;
-        b.blur();
-      };
-      $("colors").append(b);
-    });
     function reset() {
       yaw = step === 3 ? -0.07 : step === 2 || step === 5 ? -0.08 : -0.32;
       pitch = [0.64, 0.31, 1.41, 0.09, 1.05, 1.16, 0.85, 0.65, 0.64][step];
@@ -697,8 +665,7 @@
       if (Math.abs(target - depth) < 0.002) depth = target;
       let w = viewer.clientWidth,
         h = viewer.clientHeight,
-        compact = w < 520 || h < 500,
-        clear = [0, 1, 7, 8].includes(i) ? (compact ? 66 : 96) : 24;
+        clear = 24;
       let full = i === 0 || i === 8,
         exp = i === 1,
         spread = exp ? smooth(p) : 0;
@@ -785,9 +752,6 @@
       );
       cam.position.copy(center).addScaledVector(v, 30);
       cam.lookAt(center);
-      cam.translateY(
-        -([0, 1, 7, 8].includes(i) ? (compact ? 20 : 32) : 0) / scale,
-      );
       r.render(scene, cam);
     }
     requestAnimationFrame(draw);
