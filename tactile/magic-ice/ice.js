@@ -1,5 +1,6 @@
 import { lakeRenderer } from './lake.js';
-import { bitmap, makeCrystal, mist, star } from './frost.js';
+import { bitmap, mist, star } from './frost.js';
+import { friend, littleStar, drawWelcome } from './friends.js';
 
 const root = document.getElementById('magic-ice');
 const find = id => root.querySelector('#'+id);
@@ -8,7 +9,7 @@ const overlay=find('crystals'), c=overlay.getContext('2d');
 const welcome=find('startOverlay'), start=find('startButton');
 const sound=find('sound'), gentle=find('gentle'), full=find('full');
 const pref=matchMedia('(prefers-reduced-motion: reduce)');
-const crystals=[0,1,2].map(makeCrystal);
+
 const stamps=['#ad7aff65','#03bee955','#0cf5cf55'].map(color=>{
   const stamp=bitmap(128);
   mist(stamp.getContext('2d'),64,64,64,'#daffffb5',color);
@@ -22,9 +23,9 @@ const ease=x=>x*x*(3-2*x);
 const seconds=()=>performance.now()/1000;
 
 const text={
-  en:['Magic Ice','Touch the ice to make it glow.','Touch the ice or press Space or Enter','Sound','Reduce motion','Full screen','Activity controls','Start'],
-  fr:['Glace magique','Touche la glace pour la faire briller.','Touche la glace ou appuie sur Espace ou Entrée','Son','Réduire les mouvements','Plein écran','Commandes de l’activité','Commencer'],
-  ja:['魔法の氷','氷に触れて光らせよう。','氷に触れるか、スペースキーかエンターキーを押してください','音','動きを減らす','全画面','操作メニュー','開始']
+  en:['Magic Ice','Touch the ice to meet a friend.','Touch the ice or press Space or Enter','Sound','Reduce motion','Full screen','Activity controls','Start'],
+  fr:['Glace magique','Touche la glace pour voir un ami.','Touche la glace ou appuie sur Espace ou Entrée','Son','Réduire les mouvements','Plein écran','Commandes de l’activité','Commencer'],
+  ja:['魔法の氷','氷に触れて、友だちに会おう！','氷に触れるか、スペースキーかエンターキーを押してください','音','動きを減らす','全画面','操作メニュー','開始']
 };
 let language=navigator.language.slice(0,2);
 try { language=localStorage.getItem('siteLanguage')||language } catch {}
@@ -36,7 +37,7 @@ find('activityTitle').textContent=labels[0];
 find('instruction').textContent=labels[1];
 const crest=find('crest').getContext('2d');
 crest.imageSmoothingQuality='high';
-crest.drawImage(crystals[1],0,0,crest.canvas.width,crest.canvas.height);
+
 const fromSensoryMenu=new URLSearchParams(location.search).get('origin')==='sensoriel';
 welcome.classList.toggle('smiley-start',fromSensoryMenu);
 find('startLabel').textContent=fromSensoryMenu ? '😀' : labels[7];
@@ -92,6 +93,9 @@ function startExperience(){
   surface.focus({preventScroll:true});
   begin('welcome',center);
   release('welcome');
+  // Paint immediately, even when fullscreen defers the next animation frame.
+  cancelAnimationFrame(frame);
+  render();
 }
 // The entire intro accepts a tap so aiming is optional.
 welcome.addEventListener('click',startExperience);
@@ -137,6 +141,7 @@ function resize(){
   if(width===w&&height===h)return;
   width=overlay.width=w;height=overlay.height=h;unit=Math.min(w,h);
   lake.resize(w,h);
+  iceChanged=true;
   schedule();
 }
 function schedule(){
@@ -151,7 +156,14 @@ function begin(id,point) {
   if(intro || hands.has(id))return;
   const now=seconds();
   const tone=Math.min(2,Math.floor(point.x*3));
-  const bloom={...point,time:now,release:Infinity,tone,direction:id==='welcome'?0:Math.random()*Math.PI/3};
+  // Retire the last visitor when the next one arrives. Nearby taps restart
+  // the bounce without stacking sprites on top of each other.
+  blooms=blooms.filter(b=>{
+    if(b.release===Infinity)return true;
+    b.retire=Math.min(b.retire,now);
+    return Math.hypot((point.x-b.x)*width,(point.y-b.y)*height)>.16*unit;
+  });
+  const bloom={...point,time:now,release:Infinity,retire:Infinity,tone,tilt:0,moved:now};
   blooms.push(bloom);
   if(blooms.length>24)blooms.shift();
   const stroke={nodes:[{...point,time:now,index:0}],seed:Math.random()*6.28,next:1,tone};
@@ -179,6 +191,8 @@ function move(id,point){
   });
   if(nodes.length>260)nodes.splice(0,nodes.length-260);
   hand.last=point;
+  hand.bloom.tilt=.65*hand.bloom.tilt+.35*Math.max(-1,Math.min(1,35*(point.x-last.x)));
+  hand.bloom.moved=now;
   hand.bloom.x=point.x;hand.bloom.y=point.y;
   if(hand.dist>.165&&now-hand.beat>.34){
     ripple(point,now,true);
@@ -239,52 +253,114 @@ function drawTrail(stroke,now){
     if(p.index%3===0){
       const phase=stroke.seed+p.index*2.4;
       const distance=unit*(.032+(reduced?0:.023*age));
-      c.fillStyle='#eaffff';c.globalAlpha=.85*decay;
-      star(c,x+Math.sin(phase)*distance,y+Math.cos(phase)*distance,unit*(.002+.011*decay));
+      c.globalAlpha=decay;
+      const sx=x+Math.sin(phase)*distance,sy=y+Math.cos(phase)*distance;
+      if(p.index%12===0){
+        c.globalCompositeOperation='source-over';
+        littleStar(c,sx,sy,unit*.021*decay,phase);
+        c.globalCompositeOperation='screen';
+      }else{
+        c.fillStyle='#ffffff';star(c,sx,sy,unit*(.006+.012*decay));
+      }
     }
   }
   c.restore();
 }
-function drawCrystal(x,y,r,angle,alpha,tone){
-  c.save();c.globalAlpha=alpha;
-  c.translate(x*width,y*height);c.rotate(angle);
-  c.globalCompositeOperation='source-over';
-  c.imageSmoothingQuality='high';
-  c.drawImage(crystals[tone],-r*unit,-r*unit,2*r*unit,2*r*unit);
-  c.restore();
-}
-function drawBloom(b,now) {
-  const age=Math.max(0,now-b.time);
-  const alpha=1-ease(clamp((now-b.release-.9)/2.65));
-  if(alpha<=0)return;
-  const size=reduced?1:.55+.45*ease(clamp(age/.75));
-  const r=.145*size;
-  c.save();c.globalCompositeOperation='screen';
-  c.globalAlpha=alpha;
-  const glow=['#a087ff74','#089fff7d','#14e2c271'][b.tone];
-  mist(c,b.x*width,b.y*height,unit*.25,'#b8fbffbc',glow);
-  drawCrystal(b.x,b.y,r,b.direction+(reduced?0:.16*clamp(age/3)),alpha,b.tone);
-  const drift=reduced ? .48 : 1-Math.exp(-age*.87);
-  for(let i=0;i<25;i++){
-    const angle=i*2.4+b.direction;
-    const d=unit*(.092+(.094+.125*(i%5)/4)*drift);
-    const x=b.x*width+d*Math.sin(angle),y=b.y*height+d*Math.cos(angle);
-    c.globalAlpha=alpha*(.58+.4*Math.cos(i*1.37+(reduced?0:age*1.45)));
-    c.fillStyle='#f4ffff';
-    star(c,x,y,(i%3===0 ? .013 : .005)*unit);
+
+// Powder, stars and small ice sparks share a short, repeating outward arc.
+function shower(x,y,t,opacity){
+  c.save();
+  c.translate(x,y);
+  for(let i=0;i<16;i++){
+    const a=i*Math.PI/8+.23;
+    const progress=reduced ? .42 : clamp((t-.025*(i%3))/1.65);
+    const d=unit*(.077+(.11+.055*(i%3))*(1-(1-progress)**3));
+    const px=d*Math.cos(a);
+    const py=d*Math.sin(a)+unit*.2*progress*(progress-.62);
+    const r=unit*(i%4===0 ? .033 : .013)*(1-.4*progress);
+    c.globalAlpha=opacity*(1-ease(clamp((progress-.44)/.56)));
+    if(i%4===0)littleStar(c,px,py,r,a+progress*1.3);
+    else if(i%2===0){
+      c.fillStyle='white';
+      star(c,px,py,r*1.65);
+    }else{
+      c.beginPath();c.arc(px,py,r,0,2*Math.PI);
+      c.fillStyle='#fcffffce';c.fill();
+    }
   }
   c.restore();
 }
 
+function drawVisitor(b,now){
+  const age=now-b.time;
+  const leaving=1-ease(clamp((now-b.retire)/.48));
+  const alpha=reduced ? 1-ease(clamp((now-b.release-.9)/2.65)) : leaving;
+  if(alpha<=0)return;
+  const size=unit*.144;
+  // Light always starts at contact. Keep faces on the ice near the edges.
+  const x=b.x*width,y=b.y*height;
+  const cx=Math.max(size,Math.min(width-size,x));
+  const cy=Math.max(1.45*size,Math.min(height-size,y));
+  const held=b.release===Infinity;
+  const t=reduced ? 0 : age;
+  const tilt=reduced ? 0 : b.tilt*Math.exp(-7*(now-b.moved));
+  const pulse=held ? age%2.45 : age-2.45*Math.floor((b.release-b.time)/2.45);
+  const wave=reduced ? .42 : 1-ease(clamp((pulse-1.2)/1.1));
+  const rise=reduced ? 1 : 1-Math.exp(-7*t)*(.62*Math.cos(13*t));
+  const bounce=reduced ? 0 : Math.max(0,Math.sin(Math.min(1,pulse/.72)*Math.PI));
+  const lift=size*(.28*bounce+.05*Math.sin(3.2*t));
+  const strength=held ? 1 : 1-ease(clamp((now-b.release-1)/2.4));
+  c.save();
+  c.globalAlpha=alpha*strength;
+  c.globalCompositeOperation='screen';
+  mist(c,x,y,unit*.245,'#d6ffffd4',['#c66fff87','#66eaff88','#16fab894'][b.tone]);
+  c.globalCompositeOperation='source-over';
+  if(strength>0&&pulse<1.75)shower(x,y,pulse,alpha*strength);
+  c.globalAlpha=alpha;
+  c.fillStyle='#07408b51';
+  c.beginPath();
+  c.ellipse(cx,cy+.8*size,.67*size*rise,.14*size,0,0,2*Math.PI);
+  c.fill();
+  friend(c,b.tone,cx,cy-lift,size*rise, t,tilt,wave);
+  c.restore();
+}
+
+// Snow moves slowly behind the characters. A still view has no idle frame loop.
+function snowfall(now){
+  c.save();
+  for(let i=0;i<34;i++){
+    const x=width*((i*.618034)%1)+.025*unit*Math.sin(i+now*.65);
+    const y=height*((i*.38178+now*(.027+.006*(i%5)))%1);
+    const radius=unit*(.002+.0011*(i%5));
+    c.fillStyle=i%3===0?'#ffffffbd':'#ecffff78';
+    c.beginPath();c.arc(x,y,radius,0,Math.PI*2);c.fill();
+  }
+  c.restore();
+}
+
+let lastPaint=-1, iceChanged=true;
 function render(){
   frame=0;
   if(!unit)return;
   const now=seconds();
-  c.clearRect(0,0,width,height);
   if(intro){
-    lake.draw([]);
+    // Warm up the shader behind the title screen so the first tap is responsive.
+    if(iceChanged){
+      lake.draw([]);
+      iceChanged=false;
+    }
+    if(fromSensoryMenu)return;
+    if(!reduced&&now-lastPaint<1/30){schedule();return}
+    lastPaint=now;
+    drawWelcome(crest,reduced?0:now);
+    if(!reduced)schedule();
     return;
   }
+  if(!reduced && !hands.size && !waves.length && !strokes.length && now-lastPaint<1/25){
+    schedule();return;
+  }
+  lastPaint=now;
+  c.clearRect(0,0,width,height);
   for(const hand of hands.values()){
     if(!reduced&&now-hand.beat>2.45){
       ripple(hand.last,now);
@@ -298,7 +374,10 @@ function render(){
     const a=(w.small ? .74 : 1)*(1-ease(clamp((t-.09)/.91)));
     return {x:w.x,y:w.y,r,a};
   });
-  lake.draw(live);
+  // The Three.js pass can stop when the final ripple has dissipated.
+  if(iceChanged || live.length)lake.draw(live);
+  iceChanged=live.length>0;
+  if(!reduced)snowfall(now);
   for(const s of strokes){
     let i=0;
     while(i<s.nodes.length&&now-s.nodes[i].time>2.65)i++;
@@ -306,9 +385,9 @@ function render(){
     drawTrail(s,now);
   }
   strokes=strokes.filter(s=>s.nodes.length);
-  blooms=blooms.filter(b=>now-b.release<3.55);
-  for(const b of blooms)drawBloom(b,now);
-  if(waves.length||strokes.length||blooms.some(b=>b.release!==Infinity)||(!reduced&&hands.size))schedule();
+  blooms=blooms.filter(b=>now-b.retire<.48&&(!reduced||now-b.release<3.55));
+  for(const b of blooms)drawVisitor(b,now);
+  if(!reduced||strokes.length||blooms.some(b=>b.release!==Infinity))schedule();
 }
 let resizeTimer;
 new ResizeObserver(()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(resize,80)}).observe(root);
