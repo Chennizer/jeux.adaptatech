@@ -78,7 +78,7 @@ function videoView(container, id, {ready, state, fail}) {
     if (closed) return;
     clearTimeout(checkTimer);
     const playing = status === YT.PlayerState.PLAYING;
-    state(playing);
+    if (playing || status === YT.PlayerState.PAUSED || status === YT.PlayerState.ENDED) state(playing);
     if (playing) check();
   }
 
@@ -93,12 +93,12 @@ function videoView(container, id, {ready, state, fail}) {
       onReady() {
         if (closed) return;
         clearTimeout(timeout);
-        state(false);
         player.playVideo();
       },
       onStateChange(event) { playback(event.data); },
       onAutoplayBlocked() {
-        if (closed || retried) return;
+        if (closed) return;
+        if (retried) return state(false);
         retried = true;
         player.mute();
         player.playVideo();
@@ -122,10 +122,7 @@ function videoView(container, id, {ready, state, fail}) {
       pitch = nextPitch;
       player.setSphericalProperties({yaw, pitch, enableOrientationSensor: false});
     },
-    toggle() {
-      if (player.getPlayerState() === YT.PlayerState.PLAYING) player.pauseVideo();
-      else player.playVideo();
-    },
+    play() { player.playVideo(); },
     dispose() {
       closed = true;
       clearTimeout(timeout);

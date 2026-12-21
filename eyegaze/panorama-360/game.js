@@ -3,6 +3,7 @@
 const $ = id => document.getElementById(id);
 const menu = $('control-panel');
 const player = $('player');
+const pointer = $('gazePointer');
 const start = $('control-panel-start-button');
 const places = [...$('destination').querySelectorAll('button')];
 const controls = [...document.querySelectorAll('.controls input')];
@@ -188,13 +189,13 @@ function aim(button, source) {
   target = button;
   input = source;
   const back = button === $('exit');
-  const playback = button === $('playback');
-  const dwell = Math.max(back ? 1500 : playback ? 900 : 0, Number($('dwell').value));
+  const play = button === $('play');
+  const dwell = Math.max(back ? 1500 : play ? 900 : 0, Number($('dwell').value));
   const delay = source === 'gaze' ? dwell : 0;
   function begin() {
     if (back) return leave();
     button.classList.remove('pending');
-    if (playback) return view.toggle();
+    if (play) return view.play();
     view.startTurn?.();
     button.classList.add('turning');
     const speed = Number($('speed').value);
@@ -213,6 +214,28 @@ function aim(button, source) {
   timer = setTimeout(begin, delay);
 }
 
+// The tracker supplies pointer coordinates. Keep the dot out of hit testing
+// and restore the normal cursor whenever the player loses the pointer.
+function hidePointer() {
+  pointer.hidden = true;
+  player.classList.remove('hide-native-cursor');
+}
+
+function trackPointer(event) {
+  if (event.pointerType === 'touch') return hidePointer();
+  pointer.style.left = event.clientX + 'px';
+  pointer.style.top = event.clientY + 'px';
+  if (pointer.hidden) {
+    pointer.hidden = false;
+    player.classList.add('hide-native-cursor');
+  }
+}
+
+player.addEventListener('pointerenter', trackPointer);
+player.addEventListener('pointermove', trackPointer);
+player.addEventListener('pointerleave', hidePointer);
+player.addEventListener('pointercancel', hidePointer);
+
 // Wait for actual movement. Entering fullscreen can place a stationary
 // pointer over a tile even though the person has not looked there yet.
 for (const button of player.querySelectorAll('button')) {
@@ -222,7 +245,7 @@ for (const button of player.querySelectorAll('button')) {
   button.onpointerleave = button.onpointercancel = () => {
     if (target === button && input !== 'keyboard') stop();
   };
-  if (button === $('exit') || button === $('playback')) continue;
+  if (button === $('exit') || button === $('play')) continue;
   button.onpointerdown = event => {
     if (event.button !== 0) return;
     if (button.hasPointerCapture(event.pointerId)) button.releasePointerCapture(event.pointerId);
@@ -238,10 +261,14 @@ for (const button of player.querySelectorAll('button')) {
 window.addEventListener('pointerup', () => {
   if (input === 'press') stop();
 });
-window.addEventListener('blur', stop);
-document.addEventListener('visibilitychange', stop);
-window.addEventListener('resize', () => {
+function resetInput() {
   stop();
+  hidePointer();
+}
+window.addEventListener('blur', resetInput);
+document.addEventListener('visibilitychange', resetInput);
+window.addEventListener('resize', () => {
+  resetInput();
   view?.resize?.();
 });
 window.addEventListener('keydown', event => {
@@ -265,11 +292,11 @@ function leave() {
   if (!session) return;
   session.abort();
   session = null;
-  stop();
+  resetInput();
   view?.dispose();
   view = null;
   player.classList.remove('video', 'playing');
-  $('playback').hidden = $('playback').disabled = true;
+  $('play').hidden = true;
   enableArrows(true);
   player.hidden = true;
   menu.hidden = false;
@@ -280,12 +307,9 @@ function leave() {
   start.focus({preventScroll: true});
 }
 $('cancel').onclick = $('exit').onclick = leave;
-$('playback').onclick = () => {
-  if (target === $('playback')) {
-    clearTimeout(timer);
-    target.classList.remove('pending');
-  }
-  view?.toggle();
+$('play').onclick = () => {
+  stop();
+  view?.play();
 };
 
 function failure(error) {
@@ -358,8 +382,8 @@ $('menu').onsubmit = async event => {
         ready() { enableArrows(true); },
         state(playing) {
           player.classList.toggle('playing', playing);
-          $('playback').disabled = $('playback').hidden = false;
-          $('playback').textContent = playing ? 'Pause' : t('Lire', 'Play');
+          if (playing && target === $('play')) stop();
+          $('play').hidden = playing;
         }
       };
       const yaw = Number(params.get('yaw'));

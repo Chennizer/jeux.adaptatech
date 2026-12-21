@@ -16,7 +16,6 @@ function viewer() {
     },
     playVideo() { this.status = 1; this.events.onStateChange({data: 1}); },
     pauseVideo() { this.status = 2; this.events.onStateChange({data: 2}); },
-    getPlayerState() { return this.status; },
     destroy() { this.destroyed = true; }
   };
   const timers = new Set();
@@ -27,7 +26,7 @@ function viewer() {
     setTimeout(fn) { timers.add(fn); return fn; },
     clearTimeout(fn) { timers.delete(fn); },
     YT: {
-      PlayerState: {PLAYING: 1},
+      PlayerState: {PLAYING: 1, PAUSED: 2, ENDED: 0},
       Player: function(element, options) {
         player.events = options.events;
         player.vars = options.playerVars;
@@ -66,10 +65,10 @@ test('keep playback, keyboard and fullscreen controls on the gaze page', () => {
   assert.equal(player.vars.playsinline, 1);
 });
 
-test('turn right through zero, respect a manual drag, pause and release the iframe', () => {
+test('turn right through zero, respect a manual drag, resume and release the iframe', () => {
   const {view, player, updates, timers} = viewer();
   player.events.onReady();
-  assert.deepEqual(updates, [false, true, 'ready']);
+  assert.deepEqual(updates, [true, 'ready']);
   view.startTurn();
   view.turn(5);
   assert.equal(player.heading, 358);
@@ -77,9 +76,9 @@ test('turn right through zero, respect a manual drag, pause and release the ifra
   view.startTurn();
   view.turn(-10);
   assert.equal(player.heading, 5);
-  view.toggle();
-  assert.equal(player.status, 2);
-  view.toggle();
+  player.pauseVideo();
+  assert.equal(updates.at(-1), false);
+  view.play();
   assert.equal(player.status, 1);
   view.dispose();
   assert.equal(player.destroyed, true);
@@ -132,4 +131,15 @@ test('look up and down from the current pitch without flipping over the poles', 
   assert.equal(player.pitch, -90);
   view.turn(0, 5);
   assert.equal(player.pitch, -85);
+});
+
+test('show Play at the end without flashing a button during buffering', () => {
+  const {view, player, updates} = viewer();
+  player.events.onReady();
+  player.events.onStateChange({data: 3});
+  assert.deepEqual(updates, [true, 'ready']);
+  player.events.onStateChange({data: 0});
+  assert.equal(updates.at(-1), false);
+  view.play();
+  assert.equal(updates.at(-1), true);
 });

@@ -72,10 +72,7 @@ function localVideoView(container, file, layout, yaw, {ready, state, fail}) {
   return {
     turn: camera.turn,
     resize() { if (initialized) camera.resize(); },
-    toggle() {
-      if (video.paused) play();
-      else video.pause();
-    },
+    play,
     dispose() {
       closed = true;
       cancelFrame();

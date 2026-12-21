@@ -46,9 +46,9 @@ test('local video uses the selected projection, refreshes frames and releases th
   video.frame();
   video.frame();
   assert.deepEqual(events, [[.25, .5, 'eac'], true, 'show', 'ready', 'frame']);
-  player.toggle();
+  video.pause();
   assert.equal(video.frame, null);
-  player.toggle();
+  player.play();
   assert.ok(video.frame);
   player.dispose();
   assert.equal(video.frame, null);
