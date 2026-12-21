@@ -42,10 +42,15 @@ void main() {
     shift += alpha * dir * (bend*.007 + .007*veil) * scale/size;
     float fade = alpha*(1.-smoothstep(radius+.1,radius+.28,d));
     light += fade * (glow+.32*crest);
-    scatter += fade * (vec3(.06,.87,1.)*(veil*.44+pool*.94)
-             + vec3(.14,.27,1.)*(glow*.92)
-             + vec3(.38,1.25,1.14)*(crest+detail)
-             + vec3(.33,.16,.68)*bell(h*.32)*.38);
+    // Amethyst, blue and turquoise light refract through the same ice.
+    vec3 tint = mix(vec3(.65,.27,1.45),vec3(.04,.8,1.32),smoothstep(.23,.43,wave.x));
+    tint = mix(tint,vec3(.03,1.28,.75),smoothstep(.57,.77,wave.x));
+    float sparkle = pow(max(0.,sin(phase*3.4)*cos(phase*1.7)),8.);
+    vec3 edge = mix(tint,vec3(1.),.25+.45*sparkle);
+    scatter += fade * (tint*(veil*.38+pool*.82+glow*.44)
+             + vec3(.08,.11,.56)*glow
+             + edge*(crest*1.35+detail)
+             + vec3(.34,.19,.65)*bell(h*.32)*.36);
   }
   vec3 base = texture2D(ice, uv+shift).rgb;
   vec3 chroma = vec3(texture2D(ice,uv+shift*.72).r,base.g,texture2D(ice,uv+shift*1.37).b);
@@ -124,16 +129,21 @@ export function lakeRenderer(canvas) {
     for(const {x,y,r,a} of visible) {
       const cx=x*w,cy=y*h;
       flat.globalAlpha=a;
-      mist(flat,cx,cy,s*(r+.19),'#74faffce','#0a9fff58');
+      const tint=x<1/3 ? '#ab75ff' : x<2/3 ? '#19c9ff' : '#1cfbd4';
+      mist(flat,cx,cy,s*(r+.19),'#74faffce',tint+'58');
       for(const fraction of [1,.78,.53]){
         const radius=s*r*fraction;
-        const path=new Path2D();path.arc(cx,cy,radius,0,Math.PI*2);
-        for(const [width,color] of [[.065,'#0873ff29'],[.024,'#02afff48'],[.008,'#24ebff9a'],[.003,'#c1fffad0']]) {
-          flat.strokeStyle=color;
-          flat.globalAlpha=a*fraction;
-          flat.lineWidth=Math.max(.75,s*width);
-          flat.stroke(path);
-        }
+        const band=Math.min(radius,s*.072);
+        const glow=flat.createRadialGradient(cx,cy,radius-band,cx,cy,radius+band);
+        glow.addColorStop(0,tint+'00');
+        glow.addColorStop(.41,tint+'65');
+        glow.addColorStop(.5,'#e5ffff');
+        glow.addColorStop(.57,tint+'86');
+        glow.addColorStop(1,tint+'00');
+        flat.strokeStyle=glow;
+        flat.globalAlpha=a*fraction;
+        flat.lineWidth=2*band;
+        flat.beginPath();flat.arc(cx,cy,radius,0,Math.PI*2);flat.stroke();
       }
     }
     flat.restore();

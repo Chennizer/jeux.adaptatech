@@ -190,35 +190,70 @@ export function makeLake(w,h) {
   return lake;
 }
 
-// One luminous, faceted six-fold crystal is reused at different rotations.
-export function makeCrystal() {
-  const tile=bitmap(512), c=tile.getContext('2d');
+// Draw each ice prism with a bright edge and two differently lit faces.
+// Cache three cuts of the crystal for the left, middle and right of the lake.
+export function makeCrystal(tone) {
+  const tile=bitmap(512), c=tile.getContext('2d',{willReadFrequently:true});
   c.translate(256,256);
-  mist(c,0,0,253,'#5bf9ff7a','#409fff30');
-  const ribs = new Path2D();
-  ribs.moveTo(0,0);ribs.lineTo(0,-207);
-  for(const [base,l] of [[42,41],[86,72],[120,52],[160,25]]) {
-    for(const side of [-1,1]){
-      ribs.moveTo(0,-base);
-      ribs.lineTo(side*l*.866,-base-l*.5);
-    }
+  const [deep,mid,pale]=[
+    ['#4a359e','#a079fe','#e4cfff'],
+    ['#15559c','#41bbff','#bcfbff'],
+    ['#086d92','#1adae1','#baffee']
+  ][tone];
+  mist(c,0,0,256,mid+'cc',mid+'58');
+  c.lineJoin='round';
+  function face(points,fill,edge='#c5ffffc0',width=1.35){
+    c.beginPath();
+    for(const [x,y] of points)c.lineTo(x,y);
+    c.closePath();c.fillStyle=fill;c.fill();
+    c.lineWidth=width;c.strokeStyle=edge;c.stroke();
   }
-  const diamonds = new Path2D('M0 -126L-13 -175L0 -212L13 -175Z M0 -18L-15 -54L0 -96L15 -54Z M0 -28L-42 -73L0 -59L42 -73Z');
-  c.lineCap='round';c.lineJoin='round';
-  for(let i=0;i<6;i++){
+  function prism(x,y,angle,length,halfWidth,split){
+    c.save();c.translate(x,y);c.rotate(angle);
+    const a=[0,0],b=[-halfWidth,-length*split],d=[halfWidth,b[1]],tip=[0,-length];
+    const peak=[halfWidth*.16,-length*(split+.1)];
+    const shine=c.createLinearGradient(0,0,0,-length);
+    shine.addColorStop(0,deep);shine.addColorStop(.65,mid);shine.addColorStop(1,'#f4ffff');
+    face([a,b,peak],pale);
+    face([a,d,peak],deep);
+    face([b,tip,peak],shine);
+    face([d,tip,peak],pale);
+    face([a,b,tip,d],'#ebffff1c','#f5ffff',2.15);
+    c.restore();
+  }
+  for(let arm=0;arm<6;arm++){
     c.rotate(Math.PI/3);
-    c.shadowBlur=19;c.shadowColor='#00fafb';
-    c.lineWidth=10;c.strokeStyle='#3cdfff9c';c.stroke(ribs);
-    c.shadowBlur=0;
-    c.fillStyle='#94e9ff95';c.fill(diamonds);
-    c.strokeStyle='#daffff';c.lineWidth=2;c.stroke(diamonds);
-    c.strokeStyle='#e9ffff';c.lineWidth=4.5;c.stroke(ribs);
-    c.fillStyle='#defeff';
-    for(const [x,y,r] of [[0,-213,5],[0,-225,2.6],[-64,-123,4],[64,-123,4],[48,-86,3],[25,-144,2]]) {
+    c.save();c.rotate(Math.PI/6);
+    prism(0,-25,0,[99,87,78][tone],tone===0?12:7,.64);
+    if(tone===0)prism(0,-126,0,21,6,.5);
+    c.restore();
+    const branches=[
+      [[81,73,10],[107,62,7],[140,43,7]],
+      [[64,59,8],[91,87,12],[135,60,9],[163,34,6]],
+      [[74,80,16],[119,68,13],[150,38,8]]
+    ][tone];
+    for(const [base,len,w] of branches){
+      for(const side of [-1,1]){
+        prism(0,-base,side*Math.PI/3,len,w,.6);
+        if(len>75)prism(side*len*.47,-base-len*.27,0,31,5,.55);
+      }
+    }
+    prism(0,-10,0,194,11,.7);
+    prism(0,-153,0,70,tone===2?22:15,.46);
+    prism(0,-7,0,96,21,.61);
+    c.fillStyle='#fff';
+    star(c,0,-222,arm%2?21:11);
+    star(c,0,-101,12);
+    for(const [x,y,r] of [[-35,-194,3.2],[35,-194,3.2],[0,-237,2.6],[57,-146,2.4],[-57,-146,2.4]]){
       c.beginPath();c.arc(x,y,r,0,TAU);c.fill();
     }
   }
-  mist(c,0,0,96,'#e7ffff','#a2fffdac');
-  c.fillStyle='#ffffff';star(c,0,0,42);
+  // Six cut faces share a single centre and a soft glint.
+  for(let i=0;i<6;i++){
+    c.rotate(Math.PI/3);
+    face([[0,0],[0,-48],[41.57,-24]],[pale,mid,deep,mid,pale,'#ffffff'][i]);
+  }
+  mist(c,0,0,73,'#ffffff','#dcffff73');
+  c.fillStyle='#fff';star(c,0,0,45);
   return tile;
 }

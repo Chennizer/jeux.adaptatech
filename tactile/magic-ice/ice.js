@@ -5,11 +5,15 @@ const root = document.getElementById('magic-ice');
 const find = id => root.querySelector('#'+id);
 const surface=find('surface'), lake=lakeRenderer(find('lake'));
 const overlay=find('crystals'), c=overlay.getContext('2d');
+const welcome=find('startOverlay'), start=find('startButton');
 const sound=find('sound'), gentle=find('gentle'), full=find('full');
 const pref=matchMedia('(prefers-reduced-motion: reduce)');
-const crystal=makeCrystal();
-const stamp=bitmap(128);
-mist(stamp.getContext('2d'),64,64,64,'#a9ffffb5','#03bee955');
+const crystals=[0,1,2].map(makeCrystal);
+const stamps=['#ad7aff65','#03bee955','#0cf5cf55'].map(color=>{
+  const stamp=bitmap(128);
+  mist(stamp.getContext('2d'),64,64,64,'#daffffb5',color);
+  return stamp;
+});
 let width=0,height=0,unit=0,frame=0,intro=true,reduced=pref.matches;
 let waves=[], blooms=[], strokes=[];
 const hands=new Map();
@@ -18,9 +22,9 @@ const ease=x=>x*x*(3-2*x);
 const seconds=()=>performance.now()/1000;
 
 const text={
-  en:['Magic Ice','Touch anywhere','Touch the ice or press Space or Enter','Sound','Reduce motion','Full screen','Activity controls'],
-  fr:['Glace magique','Touche où tu veux','Touche la glace ou appuie sur Espace ou Entrée','Son','Réduire les mouvements','Plein écran','Commandes de l’activité'],
-  ja:['魔法の氷','どこでもタッチ','氷に触れるか、スペースキーかエンターキーを押してください','音','動きを減らす','全画面','操作メニュー']
+  en:['Magic Ice','Touch the ice to make it glow.','Touch the ice or press Space or Enter','Sound','Reduce motion','Full screen','Activity controls','Start'],
+  fr:['Glace magique','Touche la glace pour la faire briller.','Touche la glace ou appuie sur Espace ou Entrée','Son','Réduire les mouvements','Plein écran','Commandes de l’activité','Commencer'],
+  ja:['魔法の氷','氷に触れて光らせよう。','氷に触れるか、スペースキーかエンターキーを押してください','音','動きを減らす','全画面','操作メニュー','開始']
 };
 let language=navigator.language.slice(0,2);
 try { language=localStorage.getItem('siteLanguage')||language } catch {}
@@ -28,7 +32,15 @@ if(!Object.hasOwn(text,language))language='en';
 const labels=text[language];
 document.documentElement.lang=language;
 document.title=labels[0];
-find('cue').textContent=labels[1];
+find('activityTitle').textContent=labels[0];
+find('instruction').textContent=labels[1];
+const crest=find('crest').getContext('2d');
+crest.imageSmoothingQuality='high';
+crest.drawImage(crystals[1],0,0,crest.canvas.width,crest.canvas.height);
+const fromSensoryMenu=new URLSearchParams(location.search).get('origin')==='sensoriel';
+welcome.classList.toggle('smiley-start',fromSensoryMenu);
+find('startLabel').textContent=fromSensoryMenu ? '😀' : labels[7];
+start.setAttribute('aria-label',labels[7]);
 [surface,sound,gentle,full,find('tools')].forEach((el,i)=>{
   el.setAttribute('aria-label',labels[i+2]);
   if(el.parentElement===find('tools'))el.title=labels[i+2];
@@ -50,16 +62,39 @@ find('tools').addEventListener('click',e=>{
   if(e.detail>0 && e.target.closest('button'))surface.focus({preventScroll:true});
 });
 
-if(!document.fullscreenEnabled&&!document.webkitFullscreenEnabled)full.hidden=true;
-full.addEventListener('click',async()=>{
+const fullscreenElement=()=>document.fullscreenElement || document.webkitFullscreenElement;
+const enterFullscreen=root.requestFullscreen || root.webkitRequestFullscreen;
+const leaveFullscreen=document.exitFullscreen || document.webkitExitFullscreen;
+full.hidden=!enterFullscreen || !(document.fullscreenEnabled ?? document.webkitFullscreenEnabled ?? true);
+async function setFullscreen(enabled){
   try {
-    if(document.fullscreenElement||document.webkitFullscreenElement)await (document.exitFullscreen||document.webkitExitFullscreen).call(document);
-    else await (root.requestFullscreen||root.webkitRequestFullscreen).call(root);
-  }catch{full.hidden=true}
-});
-for(const name of ['fullscreenchange','webkitfullscreenchange']){
-  document.addEventListener(name,()=>pressed(full,!!(document.fullscreenElement||document.webkitFullscreenElement)));
+    if(enabled && !fullscreenElement())await enterFullscreen?.call(root);
+    if(!enabled && fullscreenElement())await leaveFullscreen?.call(document);
+  } catch {
+    // An embed or browser can decline fullscreen. Keep playing in the viewport.
+  }
+  pressed(full,!!fullscreenElement());
 }
+full.addEventListener('click',()=>setFullscreen(!fullscreenElement()));
+for(const name of ['fullscreenchange','webkitfullscreenchange']){
+  document.addEventListener(name,()=>pressed(full,!!fullscreenElement()));
+}
+
+function startExperience(){
+  if(!intro)return;
+  // Request fullscreen in the activating event, before any asynchronous work.
+  setFullscreen(true);
+  intro=false;
+  welcome.hidden=true;
+  find('tools').hidden=false;
+  surface.disabled=false;
+  surface.removeAttribute('aria-hidden');
+  surface.focus({preventScroll:true});
+  begin('welcome',center);
+  release('welcome');
+}
+// The entire intro accepts a tap so aiming is optional.
+welcome.addEventListener('click',startExperience);
 
 // A quiet pentatonic glass tone. Never create audio until the sound control is used.
 let audio,bus,sounding=false,previousNote=-1;
@@ -113,13 +148,13 @@ function ripple(point,now,small=false) {
   if(waves.length>10)waves.shift();
 }
 function begin(id,point) {
-  if(hands.has(id))return;
+  if(intro || hands.has(id))return;
   const now=seconds();
-  intro=false;root.classList.add('played');
-  const bloom={...point,time:now,release:Infinity,direction:Math.random()*Math.PI/3};
+  const tone=Math.min(2,Math.floor(point.x*3));
+  const bloom={...point,time:now,release:Infinity,tone,direction:id==='welcome'?0:Math.random()*Math.PI/3};
   blooms.push(bloom);
   if(blooms.length>24)blooms.shift();
-  const stroke={nodes:[{...point,time:now,index:0}],seed:Math.random()*6.28,next:1};
+  const stroke={nodes:[{...point,time:now,index:0}],seed:Math.random()*6.28,next:1,tone};
   strokes.push(stroke);
   if(strokes.length>32)strokes.shift();
   hands.set(id,{bloom,stroke,last:point,beat:now,dist:0});
@@ -179,7 +214,9 @@ document.addEventListener('keydown',e=>{
   if(e.target.closest?.('#tools')||e.altKey||e.metaKey||e.ctrlKey)return;
   if(e.key===' '||e.key==='Enter'){
     e.preventDefault();
-    if(!e.repeat)begin('key',center);
+    if(e.repeat)return;
+    if(intro)startExperience();
+    else begin('key',center);
   }
 });
 document.addEventListener('keyup',e=>{if(e.key===' '||e.key==='Enter')release('key')});
@@ -198,7 +235,7 @@ function drawTrail(stroke,now){
     const x=p.x*width,y=p.y*height;
     const r=unit*(.081*decay+.024);
     c.globalAlpha=decay*.46;
-    c.drawImage(stamp,x-r,y-r,r*2,r*2);
+    c.drawImage(stamps[stroke.tone],x-r,y-r,r*2,r*2);
     if(p.index%3===0){
       const phase=stroke.seed+p.index*2.4;
       const distance=unit*(.032+(reduced?0:.023*age));
@@ -208,10 +245,12 @@ function drawTrail(stroke,now){
   }
   c.restore();
 }
-function drawCrystal(x,y,r,angle,alpha){
+function drawCrystal(x,y,r,angle,alpha,tone){
   c.save();c.globalAlpha=alpha;
   c.translate(x*width,y*height);c.rotate(angle);
-  c.drawImage(crystal,-r*unit,-r*unit,2*r*unit,2*r*unit);
+  c.globalCompositeOperation='source-over';
+  c.imageSmoothingQuality='high';
+  c.drawImage(crystals[tone],-r*unit,-r*unit,2*r*unit,2*r*unit);
   c.restore();
 }
 function drawBloom(b,now) {
@@ -219,15 +258,16 @@ function drawBloom(b,now) {
   const alpha=1-ease(clamp((now-b.release-.9)/2.65));
   if(alpha<=0)return;
   const size=reduced?1:.55+.45*ease(clamp(age/.75));
-  const r=.122*size;
+  const r=.145*size;
   c.save();c.globalCompositeOperation='screen';
   c.globalAlpha=alpha;
-  mist(c,b.x*width,b.y*height,unit*.23,'#7bfbffe0','#008cff75');
-  drawCrystal(b.x,b.y,r,b.direction+(reduced?0:.16*clamp(age/3)),alpha);
+  const glow=['#a087ff74','#089fff7d','#14e2c271'][b.tone];
+  mist(c,b.x*width,b.y*height,unit*.25,'#b8fbffbc',glow);
+  drawCrystal(b.x,b.y,r,b.direction+(reduced?0:.16*clamp(age/3)),alpha,b.tone);
   const drift=reduced ? .48 : 1-Math.exp(-age*.87);
   for(let i=0;i<25;i++){
     const angle=i*2.4+b.direction;
-    const d=unit*(.036+(.088+.122*(i%5)/4)*drift);
+    const d=unit*(.092+(.094+.125*(i%5)/4)*drift);
     const x=b.x*width+d*Math.sin(angle),y=b.y*height+d*Math.cos(angle);
     c.globalAlpha=alpha*(.58+.4*Math.cos(i*1.37+(reduced?0:age*1.45)));
     c.fillStyle='#f4ffff';
@@ -242,8 +282,7 @@ function render(){
   const now=seconds();
   c.clearRect(0,0,width,height);
   if(intro){
-    lake.draw([{x:.5,y:.5,r:.151,a:.48}]);
-    drawCrystal(.5,.5,.157,0,1);
+    lake.draw([]);
     return;
   }
   for(const hand of hands.values()){
