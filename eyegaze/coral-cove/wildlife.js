@@ -1,4 +1,4 @@
-function drawTurtle(ctx, image, phase, active, response = 0) {
+function drawTurtle(ctx, image, phase, active, response = 0, wave = 0, variant = 0) {
   // The atlas contains a torso and two independent front flippers. The
   // turtle is facing left at a slight angle toward the camera.
   const arc = phase + 0.12 * Math.sin(phase);
@@ -9,8 +9,8 @@ function drawTurtle(ctx, image, phase, active, response = 0) {
     const near = side === 1;
     // Orthographic projection of the rotated shoulder-to-tip vector.
     const x = Math.sin(sweep + side * 0.70) * Math.cos(lift);
-    const y = Math.sin(lift);
-    const length = Math.hypot(x, y);
+    const y = Math.sin(lift) - (near ? wave * (.55 + .22 * Math.sin(phase * 2)) : 0);
+    const length = Math.min(1, Math.hypot(x, y));
     const angle = Math.atan2(y, x);
     ctx.save();
     ctx.translate(near ? 613 : 421, near ? 344 : 338);
@@ -26,8 +26,8 @@ function drawTurtle(ctx, image, phase, active, response = 0) {
   ctx.translate(-768, -341);
   forelimb(-1);
   ctx.drawImage(image, 0, 0, 1536, 504, 0, 0, 1536, 504);
-  // A soft blink acknowledges a visitor, then repeats on a long gaze.
-  const blink = active * Math.max(0, Math.min(1, (.34 - Math.abs(response % 6 - 1.06)) / .21));
+  // A soft blink acknowledges the visitor at a different point on each greeting.
+  const blink = active * Math.max(0, Math.min(1, (.34 - Math.abs(response - (variant ? 1.66 : 1.06))) / .21));
   if (blink > 0) {
     const lid = ctx.createLinearGradient(157, 111, 201, 164);
     lid.addColorStop(0, '#ffea9e');

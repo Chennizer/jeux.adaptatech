@@ -14,7 +14,11 @@
   try { lang = localStorage.getItem('siteLanguage') || lang; } catch { /* Private browsing */ }
   const languages = {
     en: {
-      title: 'Coral Cove', hint: 'Look at an animal to interact',
+      title: 'Coral Cove', hint: 'Look around. Hold your gaze for more.',
+      next:'Next', return:'Return', surprise:'Surprise', puffer:'Pufferfish', octopus:'Day octopus',
+      clam:'Pearl shell', anemone:'Sea anemone', starfish:'Sea star', coral:'Staghorn coral', bubble:'Bubble',
+      whale:'Humpback whale', dolphin:'Bottlenose dolphin', spiral:'A spiral of light',
+      family:'Turtle family', bloom:'Bioluminescent reef',
       back: 'Back to eye control games', sound: 'Sound', pause: 'Pause animation',
       resume: 'Resume animation', fullscreen: 'Full screen',
       clownfish: 'Clownfish', turtle: 'Sea turtle', jelly: 'Jellyfish',
@@ -23,7 +27,11 @@
       cycle: 'Time of day'
     },
     fr: {
-      title: 'La baie corail', hint: 'Regarde un animal pour le faire réagir',
+      title: 'La baie corail', hint: 'Regarde autour de toi. Fixe ton regard pour en voir plus.',
+      next:'Suite', return:'Retour', surprise:'Surprise', puffer:'Poisson-ballon', octopus:'Poulpe de jour',
+      clam:'Coquillage perlier', anemone:'Anémone de mer', starfish:'Étoile de mer', coral:'Corail corne de cerf', bubble:'Bulle',
+      whale:'Baleine à bosse', dolphin:'Grand dauphin', spiral:'Spirale de lumière',
+      family:'Famille de tortues', bloom:'Récif bioluminescent',
       back: 'Retour aux jeux pour contrôle oculaire', sound: 'Son', pause: 'Mettre en pause',
       resume: 'Reprendre l’animation', fullscreen: 'Plein écran',
       clownfish: 'Poisson-clown', turtle: 'Tortue de mer', jelly: 'Méduse',
@@ -32,7 +40,11 @@
       cycle: 'Moment de la journée'
     },
     ja: {
-      title: 'サンゴの入り江', hint: '生き物を見つめてみよう',
+      title: 'サンゴの入り江', hint: '気になるものをじっと見てみよう',
+      next:'次へ', return:'戻る', surprise:'お楽しみ', puffer:'ハリセンボン', octopus:'ワモンダコ',
+      clam:'真珠貝', anemone:'イソギンチャク', starfish:'ヒトデ', coral:'ミドリイシ', bubble:'泡',
+      whale:'ザトウクジラ', dolphin:'ハンドウイルカ', spiral:'光のうず',
+      family:'ウミガメの親子', bloom:'光るサンゴ礁',
       back: '視線入力ゲームに戻る', sound: 'サウンド', pause: '一時停止',
       resume: '再開', fullscreen: '全画面表示',
       clownfish: 'クマノミ', turtle: 'ウミガメ', jelly: 'クラゲ',
@@ -49,11 +61,14 @@
   document.querySelector('#hint span').textContent = labels.hint;
   document.querySelectorAll('[aria-label]').forEach(el => el.setAttribute('aria-label', labels[el.id]));
 
+  for (const span of document.querySelectorAll('.browse span')) span.textContent = labels[span.parentNode.id];
+
   // Optional, softly plucked pentatonic notes. No permission or audio is needed to play.
   const notes = {
     clownfish: [523, 659], turtle: [294, 392], jelly: [659, 784, 880],
     manta: [196, 294, 392], emperor: [440, 659, 880], butterfly: [330, 294],
-    tang: [392, 523, 440], idol: [330, 440, 494]
+    tang: [392, 523, 440], idol: [330, 440, 494], puffer: [330, 392, 523], octopus: [440, 330, 392],
+    clam: [392, 523, 659], starfish: [523, 784], anemone: [440, 523], bubble: [880, 659], coral: [494, 659, 784]
   };
   const AudioEngine = window.AudioContext || window.webkitAudioContext;
   let audio;
@@ -110,11 +125,14 @@
   const fishLayer = document.querySelector('#fish');
   const atlas = document.querySelector('#scales');
   const carapace = document.querySelector('#carapace');
+  const travellers = document.querySelector('#travellers');
+  const ledge = document.querySelector('#ledge');
   const sun = document.querySelector('.sunlight');
+  const phosphor = document.querySelector('.phosphor');
   const reef = document.querySelector('.night');
   const sunset = document.querySelector('.sunset');
   const caption = document.querySelector('#caption');
-  let painter, w, h, unit, tall;
+  let painter, shore, ocean, w, h, unit, tall;
   let time = 0;
   let focus = null;
   let lastTime = 0;
@@ -127,7 +145,7 @@
   // Each lighting change blends into the next. Selecting a phase jumps to the
   // start of that visit and the natural cycle continues from there.
   function changeLight(dt) {
-    const stage = cycleTime < 36 ? 0 : cycleTime < 56 ? 1 : cycleTime < 94 ? 2 : 1;
+    const stage = moment?.f.id === 'bloom' ? 2 : cycleTime < 36 ? 0 : cycleTime < 56 ? 1 : cycleTime < 94 ? 2 : 1;
     const rate = reducedMotion.matches ? 1 : 1 - Math.exp(-dt * .72);
     night += (Number(stage === 2) - night) * rate;
     amber += (Number(stage === 1) - amber) * rate;
@@ -140,101 +158,192 @@
     sunset.style.opacity = amber.toFixed(3);
     sun.style.transform = 'scaleX(1.25) rotate(' + (5 * sin(time * .19)) + 'deg)';
     sun.style.opacity = (.48 + .16 * sin(time * .3) - .22 * night).toFixed(2);
-    return stage;
+    const bloom = moment?.f.id === 'bloom';
+    phosphor.style.opacity = bloom ? (visibility * night * (.7 + .21 * sin(time*1.63) + .09 * moment.f.active)).toFixed(2) : '0';
   }
 
-  periods.forEach((btn, i) => {
-    let timer;
-    function select() {
-      clearTimeout(timer);
-      if (paused) return;
-      if (reducedMotion.matches) { leave(); settle(); }
-      cycleTime = [0, 36, 56][i];
-      if (reducedMotion.matches) render(0);
-    }
-    btn.title = labels[btn.id];
-    btn.addEventListener('click', select);
-    btn.addEventListener('pointerenter', e => {
-      if (e.pointerType !== 'touch') timer = setTimeout(select, 1100);
-    });
-    btn.addEventListener('pointerleave', () => clearTimeout(timer));
-  });
-
-  // Each path carries a single visitor. Stagger their trips so only one animal
-  // changes at a time. In reduced motion each light button reveals a still trio.
-  const paths = [
-    { order: ['clownfish', 'butterfly', 'idol'], offset: 13, dir: 1 },
-    { order: ['turtle', 'manta'], offset: 2, dir: -1 },
-    { order: ['tang', 'emperor', 'jelly'], offset: 24, dir: -1 }
+  // Rows are also the six stationary groups in reduced motion. When swimming,
+  // stagger departures so a new visitor always has space to arrive.
+  const groups = [
+    ['clownfish', 'turtle', 'clam'],
+    ['puffer', 'jelly', 'octopus'],
+    ['tang', 'manta', 'anemone'],
+    ['butterfly', 'emperor', 'starfish'],
+    ['idol', 'turtle', 'coral'],
+    ['clownfish', 'manta', 'bubble']
   ];
+  const encounters = ['whale', 'spiral', 'dolphin', 'family', 'bloom'];
+  const life = [];
   const animalsById = {};
   for (const [id, latin, width, period, color] of [
     ['clownfish', 'Amphiprion ocellaris', 244, 1.72, '#ffcd7d'],
+    ['puffer', 'Diodon holocanthus', 249, 2.3, '#ffe192'],
     ['butterfly', 'Forcipiger flavissimus', 234, 1.84, '#fff6af'],
     ['idol', 'Zanclus cornutus', 205, 2.6, '#ffebae'],
+    ['tang', 'Paracanthurus hepatus', 265, 2.1, '#8bf5ff'],
     ['turtle', 'Chelonia mydas', 356, 5.7, '#8affdd'],
     ['manta', 'Mobula alfredi', 326, 5.1, '#88eeff'],
-    ['tang', 'Paracanthurus hepatus', 265, 2.1, '#8bf5ff'],
     ['emperor', 'Pomacanthus imperator', 258, 2.5, '#ffdc85'],
-    ['jelly', 'Mastigias papua', 169, 4.1, '#f5baff']
+    ['jelly', 'Mastigias papua', 158, 4.1, '#f5baff'],
+    ['clam', 'Bivalvia', 241, 5.6, '#ffccf0'],
+    ['octopus', 'Octopus cyanea', 286, 5.4, '#ffaf89'],
+    ['anemone', 'Entacmaea quadricolor', 273, 4.5, '#ffc3d1'],
+    ['starfish', 'Asteroidea', 231, 6.2, '#ffe99f'],
+    ['coral', 'Acropora', 242, 5.7, '#ffb29b'],
+    ['bubble', '', 181, 4.4, '#bbf5ff'],
+    ...encounters.map(id => [id, '', 0, 6, '#a9eeff'])
   ]) {
     const el = document.createElement('button');
     el.hidden = true;
     el.id = id;
     el.className = 'animal';
+    const stationary = groups.some(group => group[2] === id);
+    if (stationary) el.classList.add('stationary');
+    if (encounters.includes(id)) el.classList.add('encounter');
     el.setAttribute('aria-label', labels[id]);
     animals.append(el);
-    animalsById[id] = { id, el, latin, width, period, color, active:0, response:0,
+    const f = { id, el, stationary, latin, width, period, color, active:0, response:0, visits:0,
       phase:id === 'turtle' ? 1.8 : width % 6 };
+    animalsById[id] = f;
+    life.push(f);
   }
-  const life = Object.values(animalsById);
   const smooth = n => clamp(n) ** 2 * (3 - 2 * clamp(n));
-  let journey = 0;
+  const next = document.querySelector('#next');
+  const surprise = document.querySelector('#surprise');
+  let journey = 4;
   let performer = null;
   let dwell, release, captionTimer;
+  let eventIndex = 0, moment = null, untilVisit = 30;
+  let transition = null, visibility = 1;
+  let floor;
+
+  function identify(f) {
+    clearTimeout(captionTimer);
+    if (f) {
+      caption.firstElementChild.textContent = labels[f.id];
+      caption.lastElementChild.textContent = f.latin;
+    }
+    caption.parentElement.classList.toggle('found', Boolean(f));
+  }
 
   function settle() {
     clearTimeout(release);
     if (!performer) return;
     performer.el.classList.remove('active');
     performer = null;
-    captionTimer = setTimeout(() => caption.parentElement.classList.remove('found'), 900);
+    if (!moment) captionTimer = setTimeout(() => identify(null), 750);
     if (reducedMotion.matches) render(0);
   }
 
   function engage(f) {
-    if (paused || focus !== f || performer === f || f.el.hidden) return;
-    // Transfer the spotlight as a unit, including the chime and all the effects.
+    if (paused || transition || focus !== f || performer === f || f.el.hidden) return;
     settle();
-    clearTimeout(captionTimer);
-    caption.firstElementChild.textContent = labels[f.id];
-    caption.lastElementChild.textContent = f.latin;
-    caption.parentElement.classList.add('found');
+    identify(f);
     f.el.classList.add('active');
     f.response = 0;
+    f.magic = false;
+    f.variant = f.visits++ % 2;
     if (f.id === 'clownfish') f.breaths = [];
     performer = f;
-    play(notes[f.id]);
+    play(notes[f.id] || [392, 523, 659]);
     if (reducedMotion.matches) render(0);
   }
 
   function look(f, instant = false) {
-    if (paused) return;
+    if (paused || transition) return;
     if (focus !== f) {
       clearTimeout(dwell);
       if (focus && focus === performer) {
-        // Let a short glance or tap finish its greeting and tolerate gaze drift.
-        const remaining = reducedMotion.matches ? 350 : 2650 - 1000 * focus.response;
-        release = setTimeout(settle, max(360, remaining));
+        // A brief glance still plays the whole greeting. A change of target
+        // immediately hands it off, including after a moment of gaze drift.
+        const end = performer.magic ? 5.75 : 2.7;
+        const remaining = reducedMotion.matches ? 0 : (end - performer.response) * 1000;
+        release = setTimeout(settle, max(380, remaining));
       }
       focus = f;
       if (f && f === performer) clearTimeout(release);
-      else if (f && !instant) dwell = setTimeout(() => engage(f), 120);
+      else if (f && !instant) dwell = setTimeout(() => engage(f), 100);
     }
     if (f && instant) {
       clearTimeout(dwell);
       engage(f);
     }
+  }
+
+  // A single dwell and a click both work. Dwelling never starts a repeat loop.
+  function gazeControl(button, action) {
+    let timer, fired = false;
+    button.title = labels[button.id];
+    button.addEventListener('pointerenter', e => {
+      if (e.pointerType === 'touch' || paused) return;
+      timer = setTimeout(() => {
+        if (!paused) { fired = true; action(); }
+      }, 1100);
+    });
+    function cancel() { clearTimeout(timer); fired = false; }
+    button.addEventListener('pointerleave', cancel);
+    button.addEventListener('pointercancel', cancel);
+    button.addEventListener('click', e => {
+      clearTimeout(timer);
+      if (!paused && (!fired || e.detail === 0)) action();
+      fired = false;
+    });
+  }
+  periods.forEach((button, i) => gazeControl(button, () => {
+    cycleTime = [0, 36, 56][i];
+    if (moment?.f.id === 'bloom' && !reducedMotion.matches && i !== 2) changeScene('return');
+    if (reducedMotion.matches) {
+      // The time controls still offer quick access to different stationary trios.
+      leave();
+      settle();
+      moment = null;
+      updateControls();
+      identify(null);
+      journey = [0, 3, 1][i] * 24 + 4;
+      render(0);
+    }
+  }));
+  gazeControl(surprise, () => changeScene('encounter'));
+  gazeControl(next, () => changeScene(moment ? 'return' : 'next'));
+
+  function changeScene(kind) {
+    if (transition || paused) return;
+    leave();
+    settle();
+    identify(null);
+    transition = { kind, age:0 };
+    if (reducedMotion.matches) {
+      advanceScene(1.5);
+      render(0);
+    }
+  }
+
+  function updateControls() {
+    surprise.setAttribute('aria-pressed', Boolean(moment));
+    next.title = moment ? labels.return : labels.next;
+    next.setAttribute('aria-label', next.title);
+    next.querySelector('span').textContent = next.title;
+  }
+
+  function advanceScene(dt) {
+    if (!transition) return;
+    const before = transition.age;
+    const age = transition.age += dt;
+    visibility = smooth(abs(age - .65) / .65);
+    if (before < .65 && age >= .65) {
+      for (const f of life) f.active = 0;
+      if (transition.kind === 'encounter') {
+        const id = encounters[eventIndex++ % encounters.length];
+        moment = { f:animalsById[id], age:0, duration:id === 'whale' ? 15 : 12 };
+        identify(moment.f);
+      } else {
+        moment = null;
+        if (transition.kind === 'next') journey = ((Math.floor(journey / 24) + 1) % groups.length) * 24 + 4;
+        untilVisit = 43;
+      }
+      updateControls();
+    }
+    if (age >= 1.3) transition = null;
   }
 
   // Real buttons follow the projected silhouettes, including during keyboard
@@ -283,64 +392,83 @@
     if (hovered) look(hovered);
   });
 
-  function swim(path, lane, dt, light) {
+  // Keep the gaze target anchored even while its inhabitant moves closer.
+  function place(f, x, y, width, height) {
+    f.el.hidden = f.opacity < .38 || Boolean(transition);
+    if (f.el.hidden) return;
+    const bw = max(84, width), bh = max(88, height);
+    f.el.style.width = bw + 'px';
+    f.el.style.height = bh + 'px';
+    f.el.style.transform = 'translate(' + (x - bw / 2) + 'px,' + (y - bh / 2) + 'px)';
+    f.el.style.zIndex = f === performer ? 2 : 0;
+  }
+
+  function react(f, dt) {
     const still = reducedMotion.matches;
-    const progress = (journey + path.offset) / 33;
-    const visit = still ? light : Math.floor(progress);
-    const f = animalsById[path.order[visit % path.order.length]];
-    const t = still ? path.offset / 33 : progress % 1;
-    const near = still ? 1 : smooth(min(t, 1 - t) * 14);
-    // Glide out of deeper water, then bank away at the end of the visit.
-    const u = t + .032 * sin(t * 4 * PI);
-    const wave = sin(t * TAU * 1.65 + lane * 2);
-    let x, y;
-    if (lane === 0) {
-      x = .17 + .195 * u;
-      y = (tall ? .278 : .407) + .053 * wave;
-    } else if (lane === 1) {
-      x = tall ? .72 - .135 * u : .775 - .186 * u;
-      y = (tall ? .443 : .315) + .027 * wave;
-    } else {
-      x = .672 - .284 * u;
-      y = (tall ? .744 : .71) + .035 * wave;
-      if (f.id === 'jelly') {
-        x = .615 - .15 * u;
-        y = (tall ? .725 : .71) + .042 * cos(t * TAU);
+    const selected = f === performer;
+    const releaseRate = f.id === 'puffer' && !performer ? 2.4 : 6;
+    f.active += (Number(selected) - f.active) * (still ? 1 : 1 - Math.exp(-dt * (selected ? 7 : releaseRate)));
+    if (selected) {
+      f.response += dt;
+      if (focus === f && !f.magic && f.response >= 3) {
+        f.magic = true;
+        play(f.variant ? [659, 784] : [523, 784]);
       }
     }
-    f.dir = path.dir;
+    // A brief nod, a full greeting, then a second reveal for sustained gaze.
+    // Once the reveal is over the animal stays close without looping the show.
+    const t = f.t = still ? 3.95 : f.response;
+    f.approach = f.active * (.22 + .78 * smooth((t - .48) / .94));
+    f.show = f.approach * (1 - smooth((t - 4.85) / 1.6));
+    f.bonus = (f.magic || still) ? f.active * smooth((t - 3) / .78) * (1 - smooth((t - 5) / 1.6)) : 0;
+    f.rest = f.active * smooth((t - 5) / 1.45);
+    const speed = performer && !selected ? .34 : 1 + .76 * f.show - .58 * f.rest;
+    f.phase += dt * speed * TAU / f.period;
+  }
+
+  function visit(lane, dt) {
+    const still = reducedMotion.matches;
+    const progress = (journey + (still ? 0 : [6, 3, 0][lane])) / 24;
+    const f = animalsById[groups[Math.floor(progress) % groups.length][lane]];
+    const t = still ? [.44, .29, .5][lane] : progress % 1;
+    const near = still ? 1 : smooth(min(t, 1 - t) * 13);
+    react(f, dt);
+    f.opacity = visibility * (near + (1 - near) * f.active);
+    if (lane === 2) {
+      f.size = f.width * unit * (tall ? 1.27 : 1);
+      f.cx = f.x = w * .5;
+      f.cy = f.y = floor - f.size * (f.id === 'bubble' ? .67 : .30);
+      place(f, f.cx, f.cy, f.size * 1.26, f.size * .93);
+      return f;
+    }
+    const u = t + .024 * sin(t * 4 * PI);
+    const wave = sin(t * TAU * 1.42 + lane * 2);
+    let x, y;
+    if (lane === 0) {
+      x = .195 + .163 * u;
+      y = (tall ? .246 : .365) + .044 * wave;
+    } else {
+      x = tall ? .738 - .113 * u : .78 - .156 * u;
+      y = (tall ? .435 : .318) + .028 * wave;
+      if (f.id === 'jelly') y += (tall ? -.04 : .058) + .028 * cos(t * TAU);
+    }
+    f.dir = lane === 0 ? 1 : -1;
     f.cx = w * (x - f.dir * .05 * (1 - near) * (t < .5 ? 1 : 0));
     f.cy = h * y;
-    const selected = f === performer;
-    f.active += (Number(selected) - f.active) * (still ? 1 : 1 - Math.exp(-dt * (selected ? 5.4 : 7)));
-    if (selected) f.response += dt;
-    const speed = performer && !selected ? .35 : 1 + .86 * f.active;
-    f.phase += dt * speed * TAU / f.period;
     const size = f.width * unit * (1 + .045 * wave);
-    f.opacity = near + (1 - near) * f.active;
     const aspect = species[f.id] ? species[f.id][3] / species[f.id][2] :
-      f.id === 'jelly' ? 1.64 : f.id === 'manta' ? .74 : .56;
-    const bw = max(84, size * 1.22);
-    const bh = max(88, size * aspect * 1.34);
-    f.el.hidden = near < .38;
-    if (!f.el.hidden) {
-      f.el.style.width = bw + 'px';
-      f.el.style.height = bh + 'px';
-      f.el.style.transform = 'translate(' + (f.cx - bw / 2) + 'px,' + (f.cy - bh / 2) + 'px)';
-      f.el.style.zIndex = selected ? 2 : 0;
-    }
+      f.id === 'jelly' ? 1.64 : f.id === 'turtle' ? .56 : .74;
+    place(f, f.cx, f.cy, size * 1.22, size * aspect * 1.34);
     pose(f, size, near, u);
     return f;
   }
 
-  // Each greeting has an approach, a signature stroke and an unhurried
-  // recovery. Repeat on a six-second breath if the gaze is sustained.
   function pose(f, size, near, u) {
-    const a = f.active;
+    const a = f.approach - .4 * f.rest;
     const still = reducedMotion.matches;
-    const t = f.response % 6;
-    const stroke = still ? 0 : a * sin(PI * smooth(t / 3.4));
-    const swing = still ? 0 : a * sin(TAU * smooth(t / 3.4));
+    const t = max(0, f.t - .42);
+    const stroke = still ? 0 : f.active * sin(PI * smooth(t / 3.28));
+    const swing = still ? 0 : f.active * sin(TAU * smooth(t / 3.28)) * (f.variant ? -.86 : 1);
     const bob = sin(f.phase) * (species[f.id] ? .015 : .036);
     const turn = sin(f.phase * .5) * .12;
     let reach = 0, rise = 0, pitch = 0, yaw = 0, roll = 0, zoom = .38;
@@ -352,6 +480,11 @@
         pitch = .37 * swing;
         yaw = .31 * stroke;
         roll = .27 * swing;
+        break;
+      case 'puffer':
+        rise = .14 * stroke;
+        pitch = .23 * swing;
+        zoom = .22;
         break;
       case 'turtle':
         reach = .105 * stroke;
@@ -397,17 +530,23 @@
         reach = .21 * swing;
         break;
     }
+    // Repeated visits alternate a dip and an upward bank. The second beat
+    // turns the animal toward the viewer and lights up its markings.
+    const cue = still ? 0 : f.active * sin(PI * clamp(f.t / .7));
+    pitch += .145 * cue + .12 * f.bonus * (f.variant ? -1 : 1);
+    yaw += .32 * f.bonus;
     const inward = tall ? .25 : .08;
     f.x = f.cx + size * (f.dir * reach + inward * a * (1 - 2 * f.cx / w));
     f.y = f.cy + size * (bob - rise - .035 * a);
     f.bank = f.dir * ((.075 * cos(u * 8) + .045 * cos(f.phase)) * (1 - a) - pitch);
     f.yaw = turn + yaw + (1 - near) * .46;
     f.roll = .084 * sin(f.phase + 1) + roll;
-    f.size = size * (1 - .36 * (1 - near) * (1 - a) + zoom * a + .12 * stroke);
+    f.size = size * (1 - .36 * (1 - near) * (1 - a) + zoom * a + .11 * stroke + .06 * f.bonus);
     // Keep the enlarged pose, including the tips of the fins, in the water.
     const edge = f.size * .51;
     f.x = max(edge, min(w - edge, f.x));
     if (f.id === 'manta') f.y = max(edge, f.y);
+    if (f.id === 'jelly') f.y = max(f.size * .86 + .083*h, f.y);
   }
 
   const plankton = Array.from({length:36}, () => ({
@@ -507,10 +646,20 @@
 
   function greeting(f) {
     if (f.active < .01) return;
-    const t = reducedMotion.matches ? 1.4 : f.response % 6;
+    const t = reducedMotion.matches ? 1.4 : max(0, f.t - .46);
     const strength = f.active * sin(PI * clamp(t / 3.65));
     const color = f.color;
-    glow(f.x, f.y, f.size * .89, color, .43 * f.active + .31 * strength);
+    glow(f.x, f.y, f.size * .89, color, .41 * f.active + .3 * strength + .32 * f.bonus - .16 * f.rest);
+    if (f.bonus > .005 && f.id !== 'clownfish') {
+      // A second, quieter constellation follows the signature gesture.
+      const p = smooth((f.t - 3) / 2.75);
+      for (let i = 0; i < 4; i++) {
+        const angle = PI * ((f.variant ? -p : p) + i * .5);
+        const r = f.size * (.39 + .21 * p);
+        glint(f.x + r * cos(angle), f.y + r * sin(angle) * .83,
+          f.size * f.bonus * (.035 + .019 * cos(angle + i)), color, f.bonus);
+      }
+    }
     ctx.save();
     ctx.translate(f.x, f.y);
     ctx.rotate(f.bank);
@@ -519,7 +668,14 @@
       // Capture each exhale at the mouth. Once a bubble is free it floats
       // upwards even as the fish dips back down on the next stroke.
       ctx.restore();
-      const cycle = Math.floor(f.response / 6);
+      if (f.bonus > 0) {
+        const p = smooth((f.t - 3) / 3.6);
+        const r = f.size * (.22 + .045 * f.variant) * f.bonus;
+        const x = f.x + f.size * (.45 + .36 * p);
+        const y = f.y + f.size * (.045 - .56 * p);
+        shore.pearlBubble(x, y, r, f.bonus);
+      }
+      const cycle = f.visits;
       for (let i = 0; i < 3; i++) {
         const p = clamp((t - .26 - i * .43) / 2.35);
         if (!p || p === 1) continue;
@@ -593,15 +749,20 @@
   // Composite each animal before adding underwater haze, so the far
   // flipper or wing never shows through the torso.
   const body = document.createElement('canvas');
-  body.width = body.height = 640;
+  // Leave enough transparent space around the luminous bell and raised fins.
+  body.width = body.height = 928;
   const brush = body.getContext('2d');
-  brush.setTransform(2, 0, 0, 2, 320, 320);
+  brush.setTransform(2, 0, 0, 2, 464, 464);
 
   function animal(f, attention) {
     if (!f.opacity) return;
     const distance = attention * (1 - f.active);
     f.opacity *= 1 - .47 * distance;
     f.size *= 1 - .13 * distance;
+    if (f.stationary) {
+      shore.draw(f, floor, night);
+      return;
+    }
     greeting(f);
     if (species[f.id]) {
       painter.draw(f);
@@ -613,35 +774,60 @@
     const scale = f.size / (f.id === 'jelly' ? 140 : 300);
     ctx.scale(-f.dir * scale, scale);
     ctx.globalAlpha = f.opacity;
-    if (f.id === 'jelly') {
-      drawJelly(ctx, f.phase, f.active);
+    brush.clearRect(-232, -232, 464, 464);
+    if (f.id === 'puffer') {
+      shore.puffer(brush, f);
+    } else if (f.id === 'jelly') {
+      drawJelly(brush, f.phase, f.show + .18 * f.rest);
+      if (f.bonus > 0) ctx.filter = 'hue-rotate(' + f.bonus * (f.variant ? 108 : -106) + 'deg)';
     } else {
-      brush.clearRect(-160, -160, 320, 320);
       ctx.globalAlpha *= 1 - night * .21 * (1 - f.active);
-      if (f.id === 'manta') drawManta(brush, f.phase, f.active);
-      else drawTurtle(brush, carapace, f.phase, f.active, f.response);
-      ctx.drawImage(body, -160, -160, 320, 320);
+      if (f.id === 'manta') drawManta(brush, f.phase, f.show + .24 * f.rest);
+      else drawTurtle(brush, carapace, f.phase, f.active, f.t, f.bonus, f.variant);
     }
+    ctx.drawImage(body, -232, -232, 464, 464);
     ctx.restore();
   }
 
   function render(dt) {
     if (!painter) return;
     time += dt;
-    if (!focus && !performer) journey += dt;
+    advanceScene(dt);
+    if (!transition) {
+      if (moment) {
+        moment.age += dt;
+        if (moment.age >= moment.duration) changeScene('return');
+      } else if (!focus && !performer) {
+        journey += dt;
+        untilVisit -= dt;
+        if (untilVisit <= 0) changeScene('encounter');
+      }
+    }
     cycleTime = (cycleTime + dt) % 112;
-    const light = changeLight(dt);
-    const visitors = paths.map((path, i) => swim(path, i, dt, light));
+    changeLight(dt);
+    const visitors = moment ? [moment.f] : [0, 1, 2].map(lane => visit(lane, dt));
     for (const f of life) {
       if (!visitors.includes(f)) {
         f.el.hidden = true;
         f.active = 0;
       }
     }
-    const attention = clamp(visitors.reduce((sum, f) => sum + f.active, 0));
     ctx.clearRect(0, 0, w, h);
     painter.begin(w, h, time, night, amber);
+    if (moment) {
+      const { f, age, duration } = moment;
+      react(f, dt);
+      f.opacity = visibility;
+      currents(.35);
+      const rect = ocean(f, reducedMotion.matches ? .5 : age / duration, w, h, unit, night, reducedMotion.matches);
+      place(f, ...rect);
+      return;
+    }
+    const attention = clamp(visitors.reduce((sum, f) => sum + f.active, 0));
     currents(attention);
+    if (visitors[2].id !== 'bubble') {
+      shore.ledge(w, h, floor, unit, night, visibility * (1 - attention * .24 + visitors[2].active * .24));
+    }
     for (const f of visitors) animal(f, attention);
   }
 
@@ -671,6 +857,7 @@
     h = scene.clientHeight;
     tall = h > w * 1.14;
     unit = tall ? min(w / 942, h / 1360) : min(w / 1350, h / 800);
+    floor = min(.84 * h, h - (w <= 535 ? 121 : .13 * h));
     for (const canvas of [water, fishLayer]) {
       canvas.width = Math.round(w * scale);
       canvas.height = Math.round(h * scale);
@@ -683,7 +870,7 @@
     paused = !paused;
     pause.setAttribute('aria-pressed', paused);
     pause.setAttribute('aria-label', paused ? labels.resume : labels.pause);
-    periods.forEach(b => b.disabled = paused);
+    [...periods, next, surprise].forEach(b => b.disabled = paused);
     clearTimeout(dwell);
     if (paused) {
       clearTimeout(release);
@@ -696,10 +883,13 @@
     refresh();
   });
 
-  Promise.all([atlas.decode(), carapace.decode()]).then(() => {
-    painter = fishPainter(fishLayer, atlas, ctx);
+  Promise.all([atlas, carapace, travellers, ledge].map(img => img.decode())).then(() => {
+    painter = fishPainter(fishLayer, atlas, ctx, travellers);
+    shore = reefArtist(ctx, ledge, atlas);
+    ocean = makeEncounters(ctx, painter, carapace, shore, glow, glint);
     window.addEventListener('resize', resize);
     reducedMotion.addEventListener('change', () => {
+      if (transition) advanceScene(1.5);
       leave();
       settle();
       refresh();
