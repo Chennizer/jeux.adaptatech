@@ -2,12 +2,11 @@
 // of tapered elliptical cross-sections with thinner dorsal and tail fins.
 const species = {
   // Source rectangle, horizontal centre of body, height of spine, half-thickness
-  clownfish: [24, 149, 476, 282, .38, .52, .123],
-  tang: [522, 146, 483, 287, .41, .51, .089],
-  butterfly: [12, 588, 473, 343, .58, .52, .079],
-  emperor: [515, 605, 502, 330, .42, .47, .099],
-  idol: [16, 1066, 477, 388, .35, .56, .065],
-  anthias: [495, 1139, 519, 288, .33, .48, .096]
+  clownfish: [12, 128, 494, 315, .39, .53, .123],
+  tang: [520, 138, 494, 303, .41, .51, .089],
+  butterfly: [7, 585, 492, 361, .58, .55, .079],
+  emperor: [517, 586, 503, 355, .43, .49, .099],
+  idol: [12, 1068, 473, 397, .39, .55, .065]
 };
 
 function fishPainter(canvas, atlas, ctx) {
@@ -87,9 +86,9 @@ function swimMesh(gl, canvas, atlas, flat) {
       vec4 texel = texture2D(image, uv);
       float night = lighting.x, active = lighting.y;
       vec3 color = texel.rgb / max(.04, texel.a);
-      color = mix(color, vec3(.03,.34,.53), .125 - .1 * active);
+      color = mix(color, vec3(.03,.34,.53), .055 - .055 * active);
       color *= vec3(.97, 1., 1.04) * (1.08 - .19 * height);
-      color *= mix(vec3(1.),vec3(.44,.67,.91),night * (1.-.68*active));
+      color *= mix(vec3(1.),vec3(.51,.71,.97),night * (1.-.75*active));
       color += vec3(.11,.2,.24) * (sheen + active*.48);
       color += vec3(.12,.047,.0) * lighting.w;
       float alpha = texel.a * lighting.z;

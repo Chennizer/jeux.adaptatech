@@ -117,7 +117,6 @@
   let painter, w, h, unit, tall;
   let time = 0;
   let focus = null;
-  let waterSpot = null;
   let lastTime = 0;
   let frameId;
   let night = 0;
@@ -140,7 +139,8 @@
     reef.style.opacity = clamp(night / max(.001, 1 - amber)).toFixed(3);
     sunset.style.opacity = amber.toFixed(3);
     sun.style.transform = 'scaleX(1.25) rotate(' + (5 * sin(time * .19)) + 'deg)';
-    sun.style.opacity = (.65 + .3 * sin(time * .46) - .26 * night).toFixed(2);
+    sun.style.opacity = (.48 + .16 * sin(time * .3) - .22 * night).toFixed(2);
+    return stage;
   }
 
   periods.forEach((btn, i) => {
@@ -148,6 +148,7 @@
     function select() {
       clearTimeout(timer);
       if (paused) return;
+      if (reducedMotion.matches) { leave(); settle(); }
       cycleTime = [0, 36, 56][i];
       if (reducedMotion.matches) render(0);
     }
@@ -159,46 +160,61 @@
     btn.addEventListener('pointerleave', () => clearTimeout(timer));
   });
 
-  // Tracks use fractions of the viewport. Width is in units of a 1440 × 850 dive.
-  // Each animal keeps its own travel clock so looking at one doesn't stop the reef.
-  const tracks = [
-    // id, Latin name, landscape x/y, portrait x/y, speed, width, stroke period
-    ['manta', 'Mobula alfredi', .21, .19, -.19, .19, .041, 286, 5.2],
-    ['turtle', 'Chelonia mydas', .58, .28, .54, .20, -.023, 338, 6],
-    ['jelly', 'Mastigias papua', .875, .34, .78, .41, -.013, 144, 3.8],
-    ['butterfly', 'Forcipiger flavissimus', 1.095, .67, -.18, .61, -.044, 172, 1.45],
-    ['emperor', 'Pomacanthus imperator', .51, .775, .57, .825, .026, 214, 2.1],
-    ['idol', 'Zanclus cornutus', .28, .65, .24, .64, .023, 166, 2.4],
-    ['tang', 'Paracanthurus hepatus', .73, .53, .74, .625, -.035, 196, 1.65],
-    ['clownfish', 'Amphiprion ocellaris', .29, .385, .245, .39, .037, 180, 1.42]
+  // Each path carries a single visitor. Stagger their trips so only one animal
+  // changes at a time. In reduced motion each light button reveals a still trio.
+  const paths = [
+    { order: ['clownfish', 'butterfly', 'idol'], offset: 13, dir: 1 },
+    { order: ['turtle', 'manta'], offset: 2, dir: -1 },
+    { order: ['tang', 'emperor', 'jelly'], offset: 24, dir: -1 }
   ];
-  const life = tracks.map(([id, latin, x, y, tx, ty, speed, width, period], i) => {
+  const animalsById = {};
+  for (const [id, latin, width, period, color] of [
+    ['clownfish', 'Amphiprion ocellaris', 244, 1.72, '#ffcd7d'],
+    ['butterfly', 'Forcipiger flavissimus', 234, 1.84, '#fff6af'],
+    ['idol', 'Zanclus cornutus', 205, 2.6, '#ffebae'],
+    ['turtle', 'Chelonia mydas', 356, 5.7, '#8affdd'],
+    ['manta', 'Mobula alfredi', 326, 5.1, '#88eeff'],
+    ['tang', 'Paracanthurus hepatus', 265, 2.1, '#8bf5ff'],
+    ['emperor', 'Pomacanthus imperator', 258, 2.5, '#ffdc85'],
+    ['jelly', 'Mastigias papua', 169, 4.1, '#f5baff']
+  ]) {
     const el = document.createElement('button');
     el.hidden = true;
     el.id = id;
     el.className = 'animal';
     el.setAttribute('aria-label', labels[id]);
     animals.append(el);
-    const phase = id === 'turtle' ? 1.7 : 1.87 * i;
-    return { id, el, latin, x0:x, y0:y, tx, ty, speed, width, period, phase, i,
-      dir: Math.sign(speed), travel:0, shift:0, active:0, opacity:1, hold:0, response:0 };
-  });
+    animalsById[id] = { id, el, latin, width, period, color, active:0, response:0,
+      phase:id === 'turtle' ? 1.8 : width % 6 };
+  }
+  const life = Object.values(animalsById);
+  const smooth = n => clamp(n) ** 2 * (3 - 2 * clamp(n));
+  let journey = 0;
+  let performer = null;
+  let dwell, release, captionTimer;
 
-  let dwell;
-  let captionTimer;
+  function settle() {
+    clearTimeout(release);
+    if (!performer) return;
+    performer.el.classList.remove('active');
+    performer = null;
+    captionTimer = setTimeout(() => caption.parentElement.classList.remove('found'), 900);
+    if (reducedMotion.matches) render(0);
+  }
+
   function engage(f) {
-    if (paused || focus !== f) return;
+    if (paused || focus !== f || performer === f || f.el.hidden) return;
+    // Transfer the spotlight as a unit, including the chime and all the effects.
+    settle();
     clearTimeout(captionTimer);
     caption.firstElementChild.textContent = labels[f.id];
     caption.lastElementChild.textContent = f.latin;
     caption.parentElement.classList.add('found');
-    if (!f.el.classList.contains('active')) {
-      f.el.classList.add('active');
-      f.hold = 2.15;
-      f.response = 0;
-      f.nextBubble = 0;
-      play(notes[f.id]);
-    }
+    f.el.classList.add('active');
+    f.response = 0;
+    if (f.id === 'clownfish') f.breaths = [];
+    performer = f;
+    play(notes[f.id]);
     if (reducedMotion.matches) render(0);
   }
 
@@ -206,19 +222,14 @@
     if (paused) return;
     if (focus !== f) {
       clearTimeout(dwell);
-      if (focus) {
-        focus.el.classList.remove('looking');
-        focus.hold = max(focus.hold, .34);
-        clearTimeout(captionTimer);
-        captionTimer = setTimeout(() => caption.parentElement.classList.remove('found'), 1600);
+      if (focus && focus === performer) {
+        // Let a short glance or tap finish its greeting and tolerate gaze drift.
+        const remaining = reducedMotion.matches ? 350 : 2650 - 1000 * focus.response;
+        release = setTimeout(settle, max(360, remaining));
       }
       focus = f;
-      if (f) {
-        waterSpot = null;
-        f.el.classList.add('looking');
-        if (!instant) dwell = setTimeout(() => engage(f), 120);
-      }
-      if (reducedMotion.matches) render(0);
+      if (f && f === performer) clearTimeout(release);
+      else if (f && !instant) dwell = setTimeout(() => engage(f), 120);
     }
     if (f && instant) {
       clearTimeout(dwell);
@@ -257,10 +268,8 @@
     const target = touch ? document.elementFromPoint(e.clientX, e.clientY) : e.target;
     const f = life.find(item => item.el === target);
     look(f || null, touch || e.type === 'pointerdown');
-    waterSpot = target === scene ? { x: e.clientX, y: e.clientY } : null;
   }
   function leave() {
-    waterSpot = null;
     look(null);
   }
   scene.addEventListener('pointermove', track);
@@ -274,101 +283,134 @@
     if (hovered) look(hovered);
   });
 
-  function move(f, dt) {
+  function swim(path, lane, dt, light) {
     const still = reducedMotion.matches;
-    const watched = f === focus;
-    f.hold = still ? 0 : max(0, f.hold - dt);
-    if (!watched && !f.hold) f.el.classList.remove('active');
-    const active = f.el.classList.contains('active');
-    f.active += (Number(active) - f.active) * (still ? 1 : 1 - Math.exp(-dt * 3.6));
-    if (active) f.response += dt;
-    if (!watched && !active) f.travel += dt * (1 - f.active);
-    f.phase += dt * TAU / f.period * (1 + .78 * f.active);
-    const u = f.travel;
-    const drift = u + .55 * sin(.74 * u + f.i) - .55 * sin(f.i);
-    const startX = tall ? f.tx : f.x0;
-    const startY = tall ? f.ty : f.y0;
-    const jelly = f.id === 'jelly';
-    const tide = sin(.36 * u + f.i) - sin(f.i);
-    let x = jelly ? startX + .093 * tide :
-      wrap(startX + .24 + drift * f.speed * (tall ? 1.21 : 1), 1.48) - .24;
-    let y = jelly ? wrap(startY + .18 + drift * f.speed, 1.36) - .18 :
-      startY + .048 * tide + .022 * sin(.79 * u);
-    if (still) {
-      x = startX;
-      y = startY;
-      if (f.id === 'butterfly') [x, y] = tall ? [.21, .81] : [.87, .69];
-      if (f.id === 'manta' && tall) [x, y] = [.19, .17];
-      if (f.id === 'turtle' && tall) x = .65;
-      f.shift = 0;
-    }
-    const perspective = 1 + .09 * sin(.29 * u + f.i * 3);
-    f.size = f.width * unit * perspective;
-    f.cx = x * w;
-    f.cy = y * h;
-    const aspect = species[f.id] ? species[f.id][3] / species[f.id][2] :
-      jelly ? 1.59 : f.id === 'manta' ? .68 : .54;
-    f.bw = max(84, f.size * 1.15);
-    f.bh = max(86, f.size * aspect * 1.24);
-  }
-
-  // Resolve nearby silhouettes together so that yielding to one neighbour
-  // does not push another fish into the current gaze target.
-  function separate(dt) {
-    if (reducedMotion.matches) return;
-    for (const f of life) {
-      f.locked = f === focus || f.el.classList.contains('active');
-      f.lane = f.cy + (f.locked ? f.shift : 0);
-      f.margin = f.id === 'jelly' ? -h : min(h * .18, max(f.bh * .5, h * .14));
-    }
-    for (let pass = 0; pass < 4; pass++) {
-      for (const f of life) {
-        if (f.locked) continue;
-        for (const other of life) {
-          if (other === f) continue;
-          const dx = abs(f.cx - other.cx) / ((f.bw + other.bw) * .59);
-          if (dx >= 1) continue;
-          const gap = (f.bh + other.bh) * .49 * Math.sqrt(1 - dx * dx);
-          const direction = f.cy + f.shift > other.cy + other.shift ? 1 : -1;
-          const overlap = gap - direction * (f.lane - other.lane);
-          if (overlap > 0) f.lane += direction * overlap * (other.locked ? 1 : .59);
-        }
-        f.lane = max(f.margin, min(h - f.margin, f.lane));
+    const progress = (journey + path.offset) / 33;
+    const visit = still ? light : Math.floor(progress);
+    const f = animalsById[path.order[visit % path.order.length]];
+    const t = still ? path.offset / 33 : progress % 1;
+    const near = still ? 1 : smooth(min(t, 1 - t) * 14);
+    // Glide out of deeper water, then bank away at the end of the visit.
+    const u = t + .032 * sin(t * 4 * PI);
+    const wave = sin(t * TAU * 1.65 + lane * 2);
+    let x, y;
+    if (lane === 0) {
+      x = .17 + .195 * u;
+      y = (tall ? .278 : .407) + .053 * wave;
+    } else if (lane === 1) {
+      x = tall ? .72 - .135 * u : .775 - .186 * u;
+      y = (tall ? .443 : .315) + .027 * wave;
+    } else {
+      x = .672 - .284 * u;
+      y = (tall ? .744 : .71) + .035 * wave;
+      if (f.id === 'jelly') {
+        x = .615 - .15 * u;
+        y = (tall ? .725 : .71) + .042 * cos(t * TAU);
       }
     }
-    for (const f of life) {
-      if (!f.locked) f.shift += (f.lane - f.cy - f.shift) * (1 - Math.exp(-dt * 3));
+    f.dir = path.dir;
+    f.cx = w * (x - f.dir * .05 * (1 - near) * (t < .5 ? 1 : 0));
+    f.cy = h * y;
+    const selected = f === performer;
+    f.active += (Number(selected) - f.active) * (still ? 1 : 1 - Math.exp(-dt * (selected ? 5.4 : 7)));
+    if (selected) f.response += dt;
+    const speed = performer && !selected ? .35 : 1 + .86 * f.active;
+    f.phase += dt * speed * TAU / f.period;
+    const size = f.width * unit * (1 + .045 * wave);
+    f.opacity = near + (1 - near) * f.active;
+    const aspect = species[f.id] ? species[f.id][3] / species[f.id][2] :
+      f.id === 'jelly' ? 1.64 : f.id === 'manta' ? .74 : .56;
+    const bw = max(84, size * 1.22);
+    const bh = max(88, size * aspect * 1.34);
+    f.el.hidden = near < .38;
+    if (!f.el.hidden) {
+      f.el.style.width = bw + 'px';
+      f.el.style.height = bh + 'px';
+      f.el.style.transform = 'translate(' + (f.cx - bw / 2) + 'px,' + (f.cy - bh / 2) + 'px)';
+      f.el.style.zIndex = selected ? 2 : 0;
     }
+    pose(f, size, near, u);
+    return f;
   }
 
-  function pose(f) {
-    const jelly = f.id === 'jelly';
-    const bob = sin(f.phase) * (species[f.id] ? .012 : .037);
-    const a = reducedMotion.matches ? 0 : f.active;
-    const pulse = a * sin(f.response * (1.5 + .23 * f.i));
-    const dart = f.id === 'clownfish' || f.id === 'butterfly';
-    const rise = jelly ? .19 : dart ? .05 : .083;
-    f.x = f.cx + f.size * (dart ? .135 : .065) * pulse * f.dir;
-    f.y = f.cy + f.shift + f.size * (bob - a * rise - (dart ? .067 * pulse : 0));
-    f.bank = jelly ? .18 * sin(f.travel * .53) + .17 * pulse :
-      f.dir * (.09 * cos(f.travel * .43 + f.i) - .05 + .035 * cos(f.phase) - .19 * pulse);
-    f.yaw = .18 * sin(f.travel * .52) + (f.id === 'tang' ? .52 : .25) * pulse;
-    f.roll = .08 * sin(f.phase + 1) + .29 * pulse;
-    f.size *= 1 + a * (.16 + .055 * sin(f.response * 2.25));
-    f.opacity = f.id === 'manta' ? .62 + .34 * f.active : 1;
-    const visible = f.cx > -f.size * .28 && f.cx < w + f.size * .28 &&
-      f.cy + f.shift > -f.bh * .15 && f.cy + f.shift < h + f.bh * .15;
-    f.el.hidden = !visible;
-    if (visible) {
-      f.el.style.width = f.bw + 'px';
-      f.el.style.height = f.bh + 'px';
-      f.el.style.transform = 'translate(' + (f.cx - f.bw / 2) + 'px,' + (f.cy + f.shift - f.bh / 2) + 'px)';
-      f.el.style.zIndex = f === focus ? 2 : 0;
+  // Each greeting has an approach, a signature stroke and an unhurried
+  // recovery. Repeat on a six-second breath if the gaze is sustained.
+  function pose(f, size, near, u) {
+    const a = f.active;
+    const still = reducedMotion.matches;
+    const t = f.response % 6;
+    const stroke = still ? 0 : a * sin(PI * smooth(t / 3.4));
+    const swing = still ? 0 : a * sin(TAU * smooth(t / 3.4));
+    const bob = sin(f.phase) * (species[f.id] ? .015 : .036);
+    const turn = sin(f.phase * .5) * .12;
+    let reach = 0, rise = 0, pitch = 0, yaw = 0, roll = 0, zoom = .38;
+    switch (f.id) {
+      case 'clownfish':
+        // Two short hops, then a trail of big pearly bubbles.
+        reach = .14 * swing;
+        rise = .17 * swing ** 2 + .035 * stroke;
+        pitch = .37 * swing;
+        yaw = .31 * stroke;
+        roll = .27 * swing;
+        break;
+      case 'turtle':
+        reach = .105 * stroke;
+        rise = .075 * swing;
+        pitch = .18 * swing - .05 * stroke;
+        zoom = .29;
+        break;
+      case 'tang':
+        // Show the blue flash along the flank as it sweeps through a bank.
+        reach = .22 * swing;
+        rise = .17 * stroke;
+        pitch = .46 * swing;
+        yaw = .39 * stroke;
+        roll = .48 * swing;
+        break;
+      case 'jelly':
+        rise = .13 * stroke;
+        reach = .14 * swing;
+        pitch = -.26 * swing;
+        zoom = .24;
+        break;
+      case 'manta':
+        reach = .11 * stroke + .063 * swing;
+        pitch = .34 * swing;
+        zoom = .23;
+        break;
+      case 'butterfly':
+        reach = .13 * sin(t * 4) * stroke;
+        rise = .26 * stroke;
+        yaw = .42 * swing;
+        pitch = .4 * sin(t * 5) * stroke;
+        break;
+      case 'emperor':
+        rise = .14 * stroke;
+        pitch = .26 * stroke;
+        yaw = -.54 * swing;
+        roll = -.41 * stroke;
+        break;
+      case 'idol':
+        rise = .24 * stroke;
+        pitch = .52 * swing;
+        roll = .36 * stroke;
+        reach = .21 * swing;
+        break;
     }
+    const inward = tall ? .25 : .08;
+    f.x = f.cx + size * (f.dir * reach + inward * a * (1 - 2 * f.cx / w));
+    f.y = f.cy + size * (bob - rise - .035 * a);
+    f.bank = f.dir * ((.075 * cos(u * 8) + .045 * cos(f.phase)) * (1 - a) - pitch);
+    f.yaw = turn + yaw + (1 - near) * .46;
+    f.roll = .084 * sin(f.phase + 1) + roll;
+    f.size = size * (1 - .36 * (1 - near) * (1 - a) + zoom * a + .12 * stroke);
+    // Keep the enlarged pose, including the tips of the fins, in the water.
+    const edge = f.size * .51;
+    f.x = max(edge, min(w - edge, f.x));
+    if (f.id === 'manta') f.y = max(edge, f.y);
   }
 
-  const particles = [];
-  const plankton = Array.from({length:145}, () => ({
+  const plankton = Array.from({length:36}, () => ({
     x:Math.random(), y:Math.random(), r:Math.random() * 1.5 + .5, phase:Math.random() * TAU
   }));
 
@@ -405,129 +447,147 @@
     ctx.restore();
   }
 
-  function scatter(x, y) {
-    if (!waterSpot || reducedMotion.matches) return 0;
-    const d = Math.hypot(x - waterSpot.x, y - waterSpot.y);
-    const reach = 165 * unit;
-    const push = clamp(1 - d / reach);
-    return Math.sign(y - waterSpot.y) * reach * .4 * push * push;
-  }
-
-  // Small, loosely coupled schools pass in and out of the light. Each fish
-  // trails the leader's path with its own beat and an offset in depth.
-  function school(t, n, dir, level, color) {
-    const cx = wrap(t * .055, 1.76) - .28;
-    for (let i = 0; i < n; i++) {
-      const distance = (i % 9) * .029 + .032 * sin(i * 6.62);
-      const x = cx - distance;
-      const y = level + .061 * cos(x * 8 + t * .44) + .044 * sin(i * 13.75);
-      const size = unit * (19 + 7 * cos(i * 4.18));
-      if (x < -.06 || x > 1.06) continue;
-      ctx.save();
-      const px = w * (dir > 0 ? x : 1 - x);
-      ctx.translate(px, h * y + scatter(px, h * y));
-      ctx.scale(-dir * size, size);
-      ctx.rotate(.19 * sin(x * 8 + t * .44));
-      ctx.globalAlpha = .36 + .21 * cos(i * 11.7);
-      ctx.fillStyle = color;
-      const tail = .53 + .07 * sin(time * 6 + i);
-      ctx.beginPath();
-      ctx.moveTo(-.55, 0);
-      ctx.quadraticCurveTo(-.2, -.26, .31, -.018);
-      ctx.lineTo(tail, -.172);
-      ctx.lineTo(.46, 0);
-      ctx.lineTo(tail, .17);
-      ctx.lineTo(.31, .02);
-      ctx.quadraticCurveTo(-.23, .29, -.55, 0);
-      ctx.fill();
-      ctx.restore();
-    }
-  }
-
-  // Reuse the small background medusae across the night bloom. Only the
-  // full-size jelly needs its filaments recomputed on every frame.
-  const bloom = [];
-  function smallJelly(phase) {
-    const n = Math.floor(wrap(phase, TAU) * 36 / TAU);
-    if (!bloom[n]) {
-      const tile = document.createElement('canvas');
-      tile.width = tile.height = 128;
-      const brush = tile.getContext('2d');
-      brush.translate(64, 64);
-      brush.scale(.4, .4);
-      drawJelly(brush, TAU * n / 36, .17);
-      bloom[n] = tile;
-    }
-    ctx.drawImage(bloom[n], -160, -160, 320, 320);
-  }
-
-  function currents() {
-    school(time + 10, 27, 1, .22, '#003352');
-    school(time * .8 + 16, 35, -1, .594, '#002147');
+  // Only a little suspended light in the open water. Save bubbles, wakes and
+  // glints for the animal that is greeting the player.
+  function currents(attention) {
     for (const p of plankton) {
-      const x = w * wrap(p.x + time * .002, 1) + sin(time * .29 + p.phase) * 15;
-      const y = h * wrap(p.y - time * .006 * p.r, 1);
-      const k = (.5 + .5 * cos(time * 1.56 + p.phase)) ** 2;
-      const r = max(.57, p.r * unit);
-      if (night > .15 && k > .42) glow(x, y, r * 5, '#21fbe5', k * night * .38);
-      ctx.fillStyle = '#c5ffff';
-      ctx.globalAlpha = .09 + k * (.24 + night * .55);
+      const x = w * wrap(p.x + time * .0014, 1) + sin(time * .19 + p.phase) * 12;
+      const y = h * wrap(p.y - time * .0036 * p.r, 1);
+      const k = .5 + .5 * cos(time * .84 + p.phase);
+      const r = max(.62, p.r * unit);
+      if (night > .15 && k > .43) glow(x, y, r * 6, '#61eade', k * night * .28);
+      ctx.fillStyle = '#d4ffff';
+      ctx.globalAlpha = (.085 + k * (.28 + night * .34)) * (1 - attention * .75);
       ctx.beginPath();
       ctx.arc(x, y, r, 0, TAU);
       ctx.fill();
     }
+    ctx.fillStyle = '#071635';
+    ctx.globalAlpha = attention * .29;
+    ctx.fillRect(0, 0, w, h);
     ctx.globalAlpha = 1;
-    for (let i = 0; i < 13; i++) {
-      const y = wrap(.92 - time * (.037 + .003 * (i % 4)) + i * i * .039, .94);
-      const x = i % 2 ? .11 : .923;
-      bubble(w * x + sin(time + 4 * i) * 27 * unit, h * y, (3 + i % 5) * unit, .46 * sin(y * PI));
+  }
+
+  function glint(x, y, r, tint, alpha) {
+    if (r <= 0 || alpha <= 0) return;
+    glow(x, y, r * 2.4, tint, alpha * .63);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(r * .7, r);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#fffde4';
+    ctx.beginPath();
+    ctx.moveTo(0, -1);
+    for (let i = 0; i < 4; i++) {
+      ctx.quadraticCurveTo(.055, -.08, 1, 0);
+      ctx.rotate(PI / 2);
     }
-    // At night a small bloom rises from the valley.
-    if (night > .02) {
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Two curved brush edges meet in a sharp point at each end of a wake.
+  function wake(x, y, length, bend, width, angle, tint, alpha) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    const wash = ctx.createLinearGradient(-length, 0, length, 0);
+    wash.addColorStop(0, tint + '00');
+    wash.addColorStop(.64, tint);
+    wash.addColorStop(.92, '#fffee8');
+    ctx.fillStyle = wash;
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.moveTo(-length, 0);
+    ctx.quadraticCurveTo(0, bend * 2, length, 0);
+    ctx.quadraticCurveTo(length * .12, (bend + width) * 2, -length, 0);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function greeting(f) {
+    if (f.active < .01) return;
+    const t = reducedMotion.matches ? 1.4 : f.response % 6;
+    const strength = f.active * sin(PI * clamp(t / 3.65));
+    const color = f.color;
+    glow(f.x, f.y, f.size * .89, color, .43 * f.active + .31 * strength);
+    ctx.save();
+    ctx.translate(f.x, f.y);
+    ctx.rotate(f.bank);
+    ctx.scale(f.dir * f.size / 100, f.size / 100);
+    if (f.id === 'clownfish') {
+      // Capture each exhale at the mouth. Once a bubble is free it floats
+      // upwards even as the fish dips back down on the next stroke.
+      ctx.restore();
+      const cycle = Math.floor(f.response / 6);
+      for (let i = 0; i < 3; i++) {
+        const p = clamp((t - .26 - i * .43) / 2.35);
+        if (!p || p === 1) continue;
+        if (f.breaths[i]?.cycle !== cycle) {
+          f.breaths[i] = {
+            cycle,
+            x: (f.x + f.dir * f.size * .47 * cos(f.bank)) / w,
+            y: (f.y + f.size * (f.dir * .47 * sin(f.bank) + .045)) / h
+          };
+        }
+        const fade = f.active * sin(PI * p) ** .57;
+        const x = f.breaths[i].x * w + (58 * p + 15 * sin(5 * p + i)) * unit;
+        const y = f.breaths[i].y * h - p * 179 * unit;
+        const r = [29, 15, 21][i] * unit * smooth(4 * p);
+        bubble(x, y, r, fade);
+        glint(x + .6 * r, y - .72 * r, 11 * unit * fade, color, fade);
+      }
+      return;
+    } else if (f.id === 'jelly') {
+      for (let i = 0; i < 2; i++) {
+        const p = clamp((t - i * .85) / 2.75);
+        const radius = 39 + p * 52;
+        const y = -29 + p * 76;
+        ctx.lineWidth = 2.2 - p * 1.7;
+        ctx.strokeStyle = '#fce2ff';
+        ctx.globalAlpha = f.active * sin(PI * p) * .75;
+        ctx.beginPath();
+        ctx.ellipse(0, y, radius, radius * .21, 0, 0, TAU);
+        ctx.stroke();
+        glint(radius, y, 7, color, ctx.globalAlpha);
+      }
+    } else if (f.id === 'turtle') {
+      // A line of sunlight crosses the shell while the front flippers sweep.
       for (let i = 0; i < 4; i++) {
-        ctx.save();
-        ctx.translate(w * (.38 + .086 * i + .054 * sin(.34 * time + i)),
-          h * (1.15 - wrap(time * .041 + i * .31, 1.44)));
-        ctx.scale(.3 * unit, .3 * unit);
-        ctx.globalAlpha = night * .46;
-        smallJelly(time * 1.54 + i);
-        ctx.restore();
+        const p = clamp((t - .28 - i * .38) / 1.55);
+        const gleam = sin(p * PI);
+        glint(31 - i * 21, [-24,-32,-29,-17][i] - 8 * p, 6 * gleam, '#fff2a0', f.active * gleam);
+      }
+    } else if (f.id === 'emperor') {
+      // Gold rays fan out along the stripes.
+      for (let i = -2; i <= 2; i++) {
+        const angle = i * .48 * strength;
+        const r = 51 + strength * (14 - abs(i) * 3);
+        const x = -r * cos(angle), y = r * sin(angle);
+        wake(x, y, strength * 13, 0, 1.7, -angle, color, strength);
+        glint(x, y, strength * 3.6, color, strength);
+      }
+    } else if (f.id === 'butterfly') {
+      for (let i = 0; i < 3; i++) {
+        const a = t * 1.7 + i * TAU / 3;
+        glint(cos(a) * 58, sin(a) * 47, 7.5 * strength, color, strength);
+      }
+    } else if (f.id === 'idol' || f.id === 'tang') {
+      const idol = f.id === 'idol';
+      // Silken waves trail the long pennant or the tail of the banking tang.
+      for (let i = 0; i < 2; i++) {
+        const p = clamp((t - .42 * i) / 3.3);
+        const ink = sin(PI * p) * f.active;
+        const x = -23 - 36 * p;
+        const y = idol ? -24 + 22 * p : (i ? 1 : -1) * (16 + 10 * p);
+        const bend = (idol || !i ? -1 : 1) * (13 + 9 * p);
+        const tilt = idol ? .35 - p * .5 : .23 * sin(3.5 * p);
+        wake(x, y, 42, bend, 2.5, tilt, color, ink * .88);
+        wake(x + 5, y + 5, 36, bend, .75, tilt, '#ffffff', ink * .72);
+        glint(x - 14, y + bend, ink * 4.7, color, ink);
       }
     }
-  }
-
-  function emit(x, y, spread) {
-    particles.push({ x, y, birth:time, r:(3 + Math.random() * 7) * unit,
-      vx:(Math.random() - .5) * spread * unit, vy:(65 + Math.random() * 75) * unit });
-  }
-
-  let lastTrail = -1;
-  function responses() {
-    if (reducedMotion.matches) return;
-    if (waterSpot && time - lastTrail > .23) {
-      emit(waterSpot.x, waterSpot.y, 56);
-      lastTrail = time;
-    }
-    for (const f of life) {
-      if (!f.el.classList.contains('active') || f.response < f.nextBubble) continue;
-      const angle = Math.random() * TAU;
-      const edge = f.id === 'clownfish' ? .49 : cos(angle) * .53;
-      emit(f.x + edge * f.size * f.dir, f.y + f.size * .27 * sin(angle), 70);
-      f.nextBubble = f.response + .13 + Math.random() * .18;
-    }
-    for (let i = particles.length - 1; i >= 0; i--) {
-      const p = particles[i];
-      const age = time - p.birth;
-      if (age > 2.8) {
-        particles.splice(i, 1);
-        continue;
-      }
-      const x = p.x + age * p.vx + 7 * sin(age * 5.5) * unit;
-      const y = p.y - age * p.vy;
-      const fade = min(1, age * 4, 2.8 - age);
-      if (night > .25) glow(x, y, p.r * 2, '#56fff4', fade * night * .5);
-      bubble(x, y, p.r, fade * .95);
-    }
+    ctx.restore();
   }
 
   // Composite each animal before adding underwater haze, so the far
@@ -537,12 +597,12 @@
   const brush = body.getContext('2d');
   brush.setTransform(2, 0, 0, 2, 320, 320);
 
-  function animal(f) {
-    if (f.cx < -f.size || f.cx > w + f.size) return;
-    if (f.active > .01 || f === focus) {
-      const light = f.id === 'butterfly' || f.id === 'clownfish' ? '#ffe19a' : '#70fffa';
-      glow(f.x, f.y, f.size * .86, light, max(f === focus ? .19 : 0, f.active * (.61 + .08 * sin(f.response * 3))));
-    }
+  function animal(f, attention) {
+    if (!f.opacity) return;
+    const distance = attention * (1 - f.active);
+    f.opacity *= 1 - .47 * distance;
+    f.size *= 1 - .13 * distance;
+    greeting(f);
     if (species[f.id]) {
       painter.draw(f);
       return;
@@ -552,17 +612,14 @@
     ctx.rotate(f.bank);
     const scale = f.size / (f.id === 'jelly' ? 140 : 300);
     ctx.scale(-f.dir * scale, scale);
+    ctx.globalAlpha = f.opacity;
     if (f.id === 'jelly') {
       drawJelly(ctx, f.phase, f.active);
     } else {
       brush.clearRect(-160, -160, 320, 320);
-      if (f.id === 'manta') {
-        ctx.globalAlpha = f.opacity;
-        drawManta(brush, f.phase, f.active);
-      } else {
-        ctx.globalAlpha = .95 - night * (.26 - .23 * f.active);
-        drawTurtle(brush, carapace, f.phase, f.active);
-      }
+      ctx.globalAlpha *= 1 - night * .21 * (1 - f.active);
+      if (f.id === 'manta') drawManta(brush, f.phase, f.active);
+      else drawTurtle(brush, carapace, f.phase, f.active, f.response);
       ctx.drawImage(body, -160, -160, 320, 320);
     }
     ctx.restore();
@@ -571,29 +628,21 @@
   function render(dt) {
     if (!painter) return;
     time += dt;
+    if (!focus && !performer) journey += dt;
     cycleTime = (cycleTime + dt) % 112;
-    changeLight(dt);
-    for (const f of life) move(f, dt);
-    separate(dt);
-    for (const f of life) pose(f);
-    ctx.clearRect(0, 0, w, h);
-    painter.begin(w, h, time, night, amber);
-    currents();
-    // Smaller anthias swim in groups along the reef.
-    for (let group = 0; group < 3; group++) {
-      const lead = wrap(.49 + group * .59 + time * .048, 1.6) - .2;
-      for (let i = 0; i < 7; i++) {
-        const x = lead - i * .031;
-        const y = .7 - group * .18 + .07 * sin(x * 8 + time * .43) + .06 * sin(9.7 * i);
-        const px = w * (group === 1 ? 1 - x : x);
-        if (px < -40 * unit || px > w + 40 * unit) continue;
-        painter.draw({ id:'anthias', x:px, y:h * y + scatter(px, h * y), size:unit * (44 + 16 * sin(2.3 * i)),
-          dir:group === 1 ? -1 : 1, bank:.25 * cos(i + time * .4), yaw:.16, roll:.05, phase:time * 6 + i,
-          active:0, opacity:(.66 - group * .17) * (1 - .73 * night) });
+    const light = changeLight(dt);
+    const visitors = paths.map((path, i) => swim(path, i, dt, light));
+    for (const f of life) {
+      if (!visitors.includes(f)) {
+        f.el.hidden = true;
+        f.active = 0;
       }
     }
-    for (const f of life) animal(f);
-    responses();
+    const attention = clamp(visitors.reduce((sum, f) => sum + f.active, 0));
+    ctx.clearRect(0, 0, w, h);
+    painter.begin(w, h, time, night, amber);
+    currents(attention);
+    for (const f of visitors) animal(f, attention);
   }
 
   function frame(now) {
@@ -609,7 +658,6 @@
     cancelAnimationFrame(frameId);
     if (paused || document.hidden || !painter) return;
     if (reducedMotion.matches) {
-      particles.length = 0;
       render(0);
     } else {
       lastTime = performance.now();
@@ -621,8 +669,8 @@
     const scale = min(1.5, devicePixelRatio);
     w = scene.clientWidth;
     h = scene.clientHeight;
-    tall = h >= w;
-    unit = tall ? min(w / 795, h / 1230) : min(w / 1350, h / 800);
+    tall = h > w * 1.14;
+    unit = tall ? min(w / 942, h / 1360) : min(w / 1350, h / 800);
     for (const canvas of [water, fishLayer]) {
       canvas.width = Math.round(w * scale);
       canvas.height = Math.round(h * scale);
@@ -638,9 +686,11 @@
     periods.forEach(b => b.disabled = paused);
     clearTimeout(dwell);
     if (paused) {
+      clearTimeout(release);
       if (enabled) audio.suspend();
     } else {
       leave();
+      settle();
       if (enabled) audio.resume();
     }
     refresh();
@@ -649,7 +699,11 @@
   Promise.all([atlas.decode(), carapace.decode()]).then(() => {
     painter = fishPainter(fishLayer, atlas, ctx);
     window.addEventListener('resize', resize);
-    reducedMotion.addEventListener('change', refresh);
+    reducedMotion.addEventListener('change', () => {
+      leave();
+      settle();
+      refresh();
+    });
     document.addEventListener('visibilitychange', refresh);
     resize();
     refresh();

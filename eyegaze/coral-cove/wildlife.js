@@ -1,4 +1,4 @@
-function drawTurtle(ctx, image, phase, active) {
+function drawTurtle(ctx, image, phase, active, response = 0) {
   // The atlas contains a torso and two independent front flippers. The
   // turtle is facing left at a slight angle toward the camera.
   const arc = phase + 0.12 * Math.sin(phase);
@@ -26,9 +26,35 @@ function drawTurtle(ctx, image, phase, active) {
   ctx.translate(-768, -341);
   forelimb(-1);
   ctx.drawImage(image, 0, 0, 1536, 504, 0, 0, 1536, 504);
+  // A soft blink acknowledges a visitor, then repeats on a long gaze.
+  const blink = active * Math.max(0, Math.min(1, (.34 - Math.abs(response % 6 - 1.06)) / .21));
+  if (blink > 0) {
+    const lid = ctx.createLinearGradient(157, 111, 201, 164);
+    lid.addColorStop(0, '#ffea9e');
+    lid.addColorStop(.35, '#ecc577');
+    lid.addColorStop(.76, '#73955e');
+    lid.addColorStop(1, '#345945');
+    const x1 = 153 - 5 * blink, y1 = 123 + 44 * blink;
+    const x2 = 181 + 37 * blink, y2 = 96 + 80 * blink;
+    ctx.beginPath();
+    ctx.moveTo(143, 174);
+    ctx.bezierCurveTo(146, 128, 185, 98, 218, 109);
+    ctx.lineTo(218, 114);
+    ctx.bezierCurveTo(x2, y2, x1, y1, 143, 174);
+    ctx.fillStyle = lid;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(143, 174);
+    ctx.bezierCurveTo(x1, y1, x2, y2, 218, 114);
+    ctx.lineTo(225, 110);
+    ctx.strokeStyle = '#261f21';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+  }
   forelimb(1);
   ctx.restore();
 }
+
 // Phase is one jet of the bell, in radians. All motion trails the bell by depth.
 function drawJelly(ctx, phase, active) {
   const { sin, cos, PI } = Math;
@@ -217,115 +243,198 @@ function drawJelly(ctx, phase, active) {
   ctx.restore();
   ctx.restore();
 }
-// Seen from below the left shoulder. Each fin bends along the span,
-// with the trailing edge following the leading edge through the stroke.
+
+// Look up at the left shoulder. The trailing edge lags behind the leading
+// edge. Each marking travels with its own section of the flexible fin.
 function drawManta(ctx, phase, active = 0) {
   ctx.save();
   ctx.translate(-20, 0);
-  const {sin,cos} = Math;
-  const roll = .60 + .08 * sin(phase-.6);
+  ctx.lineJoin = 'round';
+  const { sin, cos, PI } = Math;
+  const roll = .61 + .09 * sin(phase - .6);
   const c = cos(roll), s = sin(roll);
-  const project = (x,y,z) => [.835*x + .48*(c*y-s*z), s*y+c*z];
+  const project = (x, y, z) => [.835 * x + .48 * (c * y - s * z), s * y + c * z];
+  const ink = '#0a1b48';
   const gradient = (p, q, ...colors) => {
-    const g = ctx.createLinearGradient(...p,...q);
-    colors.forEach((color, i) => g.addColorStop(i/(colors.length-1), color));
+    const g = ctx.createLinearGradient(...p, ...q);
+    colors.forEach((color, i) => g.addColorStop(i / (colors.length - 1), color));
     return g;
   };
-  const fill = (d,color) => {
+  function fill(d, color, outline = 0) {
+    const path = new Path2D(d);
     ctx.fillStyle = color;
-    ctx.fill(new Path2D(d));
-  };
+    ctx.fill(path);
+    if (outline) {
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = outline;
+      ctx.stroke(path);
+    }
+  }
+  function spot(x, y, r, color) {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, 2 * PI);
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
 
   function wing(side) {
-    let frontY = 24*side, frontZ = 0;
-    const amplitude = .88 + active*.19;
     const sections = [];
-    for (let i=0; i<=24; i++) {
-      const u = i/24;
+    let span = 24 * side, lift = 0;
+    for (let i = 0; i <= 24; i++) {
+      const u = i / 24;
+      const beat = phase - 1.36 * u;
       if (i) {
-        const angle = amplitude*(.22+.89*u);
-        const lead = angle*sin(phase - 1.36*u);
-        frontY += side*5.75*cos(lead);
-        frontZ += 5.75*sin(lead);
+        const pitch = (.88 + active * .19) * (.22 + .89 * u) * sin(beat);
+        span += side * 5.75 * cos(pitch);
+        lift += 5.75 * sin(pitch);
       }
-      const a = project(-78 + (63+54*u)*u, frontY, frontZ);
-      const edge = project(34 - 64*u*(1-u) + 5*u, frontY - side*18*(1-u)**2,
-        frontZ+(1-u)*(1-19*u*cos(phase-1.36*u)));
-      sections.push({a, b:edge, y:(a[1]+edge[1])*.5});
+      const a = project(-78 + (63 + 54 * u) * u, span, lift);
+      const b = project(34 - 64 * u * (1 - u) + 5 * u, span - side * 18 * (1 - u) ** 2,
+        lift + (1 - u) * (1 - 19 * u * cos(beat)));
+      sections.push({ a, b, y: (a[1] + b[1]) * .5 });
+    }
+    // Interpolate along the chord to keep the cel shadows and spots attached.
+    function point(i, t) {
+      const { a, b } = sections[i];
+      return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
     }
     function ribbon(start, end) {
-      const dy = side*(sections[end].y-sections[start].y);
-      const light = Math.min(1, Math.max(0, dy / ((end-start)*4.1)));
-      const color = (r,g,b) => `rgb(${3+r*light},${26+g*light},${53+b*light})`;
-      const paint = ctx.createRadialGradient(-22,6,6,-22,6,144);
-      paint.addColorStop(0, '#528fa5');
-      paint.addColorStop(.18, color(70,115,111));
-      paint.addColorStop(.4, color(30,77,87));
-      paint.addColorStop(.8, '#032543');
-      paint.addColorStop(1, '#031a32');
-      ctx.beginPath();
-      for (let i=start; i<=end; i++) ctx.lineTo(...sections[i].a);
-      for (let i=end; i>=start; i--) ctx.lineTo(...sections[i].b);
-      ctx.closePath();
-      ctx.fillStyle=paint;
-      ctx.fill();
-      ctx.beginPath();
-      for (let i=start; i<=end; i++) ctx.lineTo(...sections[i].a);
-      for (let i=end; i>=start; i--) {
-        const {a,b}=sections[i], t=.1*(1-i/24);
-        ctx.lineTo(a[0]+t*(b[0]-a[0]), a[1]+t*(b[1]-a[1]));
+      const dy = side * (sections[end].y - sections[start].y);
+      const facing = dy > 0;
+      const wash = ctx.createRadialGradient(-28, 0, 4, -28, 0, 142);
+      wash.addColorStop(0, facing ? '#c5f4f5' : '#3160a8');
+      wash.addColorStop(.32, facing ? '#4bb5d6' : '#244a97');
+      wash.addColorStop(.55, '#325aaf');
+      wash.addColorStop(.83, '#203678');
+      wash.addColorStop(1, '#1c204f');
+
+      function band(left, right, color) {
+        ctx.beginPath();
+        for (let i = start; i <= end; i++) ctx.lineTo(...point(i, left(i / 24)));
+        for (let i = end; i >= start; i--) ctx.lineTo(...point(i, right(i / 24)));
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
       }
-      ctx.fillStyle='rgba(2,19,42,.55)';
-      ctx.fill();
+      ctx.save();
+      band(() => 0, () => 1, wash);
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1.65;
+      ctx.stroke();
+      ctx.clip();
+      const sweep = u => .115 + .35 * u + .08 * sin(6 * u);
+      band(() => 0, sweep, '#152862');
+      band(() => .018, u => .053 + .15 * u, '#4491e0');
+      band(() => .012, () => .046, '#a2fffe');
+      band(() => .018, u => .018 + .019 * (1 + cos(14 * u)), '#fff1b5');
+      band(u => .91 - .3 * u - .04 * cos(8 * u), () => 1, '#1b295a99');
+      band(u => .96 - .04 * sin(4 * u), () => 1, '#698fe6');
+      // Short translucent brush strokes following the trailing edge.
+      for (let i = start + 1; i < end; i++) {
+        const from = point(i - 1, .95);
+        const to = point(i, .69 + .11 * sin(4.2 * i));
+        ctx.beginPath();
+        ctx.moveTo(...from);
+        ctx.lineTo(...to);
+        ctx.lineTo(...point(i, .96));
+        ctx.fillStyle = i % 2 ? '#b9cfff35' : '#6874e330';
+        ctx.fill();
+      }
+      if (facing) {
+        band(u => sweep(u) + .025, u => sweep(u) + .32 * (1 - u) ** 3, '#fff6cd8f');
+        band(u => .66 - .15 * sin(6 * u), u => .78 - .17 * sin(6 * u), '#a1faff3d');
+      }
+
+      // A tide of light runs from the shoulders to the tips with each stroke.
+      const light = u => active * (.5 + .5 * cos(phase - 4.8 * u + .4)) ** 3;
+      for (let i = Math.max(start, 2); i < Math.min(end, 23); i++) {
+        const u = i / 24;
+        const tide = light(u);
+        const [x, y] = point(i, sweep(u) + .12);
+        if (tide > .04) {
+          const r = 24 - 12 * u;
+          const halo = ctx.createRadialGradient(x, y, 0, x, y, r);
+          halo.addColorStop(0, 'rgba(25,255,248,' + tide * .48 + ')');
+          halo.addColorStop(1, '#03dffc00');
+          spot(x, y, r, halo);
+        }
+      }
+      for (let i = Math.max(start, 2); i < Math.min(end, 23); i++) {
+        const u = i / 24;
+        const tide = light(u);
+        const t = i % 2 ? sweep(u) + .11 : .61 + .08 * cos(i);
+        const [x, y] = point(i, t);
+        const depth = Math.min(1, Math.abs(sections[i + 1].y - sections[i - 1].y) * .19);
+        const size = (1.28 + .49 * sin(i * 5.2)) * (1.2 - .75 * u) * depth;
+        spot(x, y, size * (1 + .89 * tide), 'rgb(' + (159 + 96 * tide) + ',246,248)');
+        if (i % 2) spot(...point(i, .158), size * .68 + tide * depth, '#7ef7ff');
+        if (tide > .08 && i % 6 === 3) {
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.scale(tide * depth, tide * depth);
+          fill('M0-10Q1-1 7 0Q1 1 0 10Q-1 1-7 0Q-1-1 0-10', '#ffffe7');
+          ctx.restore();
+        }
+      }
+      ctx.restore();
     }
-    // Split where a fin folds away from the camera. Paint the far surface first.
-    const breaks=[0];
-    for (let i=1; i<24; i++) {
-      const d=sections[i].y;
-      if ((d-sections[i-1].y)*(sections[i+1].y-d)<0) breaks.push(i);
+    // Split on folds to paint the far side of the wing first.
+    const breaks = [0];
+    for (let i = 1; i < 24; i++) {
+      const d = sections[i].y;
+      if ((d - sections[i - 1].y) * (sections[i + 1].y - d) < 0) breaks.push(i);
     }
     breaks.push(24);
-    for (let k=0; k<breaks.length-1; k++) {
-      const j=side<0 ? breaks.length-2-k : k;
-      ribbon(breaks[j], breaks[j+1]);
+    for (let k = 0; k < breaks.length - 1; k++) {
+      const j = side < 0 ? breaks.length - 2 - k : k;
+      ribbon(breaks[j], breaks[j + 1]);
     }
   }
 
-  // Tapered whip tail and small dorsal fin.
-  const wave = 5*sin(phase-1.9), tip=7*cos(phase-2.7);
-  fill(`M28 -3 Q64 0 103 ${wave} Q142 ${wave*2} 170 ${tip} Q142 ${wave*2+1} 103 ${wave+1} Q73 2 29 3Z`, '#041d38');
-  fill('M11 -6Q24 -8 40 -19Q34 -11 40 -2L16 2Z','#021631');
+  // Whip tail and dorsal fin.
+  const wave = 6 * sin(phase - 1.9), tip = 8 * cos(phase - 2.7);
+  fill(`M28 -4 Q64 0 103 ${wave} Q142 ${wave*2} 170 ${tip} Q142 ${wave*2+1} 103 ${wave+1.5} Q73 2 29 4Z`, ink);
+  fill(`M30 -3 Q64 0 103 ${wave} Q73 1 30 0Z`, '#89ddff');
+  fill('M11-6Q24-8 40-21Q34-11 40-2L16 2Z', '#284592', 1.5);
+  fill('M16-7Q29-12 39-20Q33-12 16-7Z', '#60b4e6');
   wing(-1);
-  fill('M-65 -15Q-94 -15 -101 -21C-100 -13 -97 -8 -88 -7L-75 -2Z','#082a46');
-  fill('M-101 -21Q-97 -17 -80 -14Q-94 -13 -101 -21','#367d90');
+  fill('M-65-15Q-94-15-103-24C-102-12-97-8-88-7L-75-2Z', '#1d3675', 1.3);
+  fill('M-102-23Q-97-17-80-14Q-94-13-102-23', '#78ebf5');
 
-  // Cranial disc, belly and pelvic fins.
-  fill('M-76 -13 C-59 -22 -4 -10 32 -6Q47 -5 52 -1L39 0L48 6Q37 6 30 5C-4 14 -34 24 -59 17C-74 13 -82 4 -76 -13Z',
-    gradient([-38,-15],[-35,22],'#124466','#225d7d','#347693','#4d8b9c','#255d80'));
-  fill('M-73 -12Q-38 -4 -12 -7Q6 -8 22 -5Q5 -2 1 2Q6 4 25 4L-11 8Q-40 11 -54 14Q-66 5 -73 -12',
-    gradient([-66,-4],[24,8],'#326c82','#73b0bb','#477d99','#144262'));
-  for (let i=0; i<5; i++) {
-    const x=-57+i*6.3;
-    fill(`M${x} -9 q-1 3 4 6 q-9 -2 -4 -6`, '#0a3851');
+  // A pale countershaded belly framed by the darker mantle.
+  fill('M-79-14C-57-23-4-10 32-6Q47-5 52-1L39 0L48 6Q37 6 30 5C-4 14-34 26-59 19C-74 15-85 4-79-14Z',
+    gradient([-38,-17], [-35,22], '#64c8e8','#83dfef','#b4f2f6','#4e9ed6'));
+  fill('M-79-14Q-64-22-42-15Q-70-18-79-11Z', ink);
+  fill('M9-8Q46-7 53-1L41 1L49 6Q33 6 16 9L41 4L33 0L47-1Z', ink);
+  fill('M-73-12Q-38-4-12-7Q6-8 32-5Q5-2 1 2Q6 4 25 4L-11 8Q-40 11-54 14Q-66 5-73-12',
+    gradient([-66,-4], [24,8], '#83d6ea','#ffffde','#b8f4ea','#77c6e7'));
+  for (let i = 0; i < 5; i++) {
+    const x = -55 + i * 6.3;
+    fill(`M${x}-9q-1 3 4 6q-9-2-4-6`, '#294f85');
   }
-  fill('M-77 -12Q-68 -12 -53 9Q-75 5 -77 -12Z', '#021325');
-  fill('M-78 -12Q-73 3 -56 8Q-74 7 -78 -12', '#4c8798');
+  fill('M-79-14Q-85-1-75 9Q-83-4-78-14Z', ink);
+  fill('M-80-13Q-69-11-54 10Q-79 5-80-13Z', ink);
+  fill('M-80-12Q-75 3-56 9Q-78 7-80-12', '#8eeaff');
   wing(1);
-  for (let i=0; i<5; i++) {
-    const x=-48+i*6.3;
-    fill(`M${x} 5 q-2 4 3 10 q-8 -5 -3 -10`, '#0c3955');
+  fill('M-55 12Q-30 7-16 7Q5 4 24 4L2 9Q-13 19-51 18Z',
+    gradient([-24,7], [-22,18], '#c3f4ee','#bff5f3','#92e3eb'));
+  fill('M-56 10Q-15 6 22 4Q-9 15-56 10', '#f8ffe584');
+  for (let i = 0; i < 5; i++) {
+    const x = -46 + i * 6.3;
+    fill(`M${x} 5q-2 4 3 10q-8-5-3-10`, '#264475');
   }
-  fill('M-57 6C-71 12 -76 12 -87 7Q-85 16 -68 18L-45 15Z',
-    gradient([-70,5],[-70,15],'#061931','#0c3653','#407d8e'));
-  fill('M-87 7Q-80 13 -68 15Q-84 14 -87 7','#75a7ab');
-  fill('M-63 7Q-58 4 -55 7Q-60 10 -63 7','#03152b');
-  // Scattered pigmentation on the ventral surface.
-  ctx.fillStyle = 'rgba(1,28,53,.65)';
-  ctx.beginPath();
+  fill('M-53 5C-69 12-78 12-93 4Q-88 19-68 21Q-59 21-46 16Q-51 14-53 5Z', '#283b83', 1.3);
+  fill('M-90 6Q-80 13-68 15Q-84 14-90 6', '#78eafd');
+  fill('M-90 8Q-81 19-60 17Q-81 23-90 8', '#b0f9ff');
+  fill('M-69 10Q-61 0-54 9Q-64 7-69 10', ink);
+  fill('M-67 16Q-56 17-54 10Q-54 17-67 16', '#66b3ee');
+  spot(-62, 9, 6.1, ink);
+  spot(-62, 9, 4.7, '#ffce66');
+  spot(-63, 8.5, 4.0, ink);
+  spot(-64.2, 7.4, 1.55, '#ffffff');
+  spot(-60.5, 10.8, .65, '#a8faff');
   for (const [x,y,r] of [[-19,1,1.1],[-16,-1,.8],[-12,2,1.4],[-8,8,1.1],[-7,5,.6],[-4,4,.8],[4,1,.6],[3,-2,1.1],[6,-3,.6]]) {
-    ctx.moveTo(x+r,y);
-    ctx.arc(x,y,r,0,2*Math.PI);
+    spot(x, y, r, '#2b4784');
   }
-  ctx.fill();
   ctx.restore();
 }
