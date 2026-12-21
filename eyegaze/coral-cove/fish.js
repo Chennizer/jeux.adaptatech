@@ -1,44 +1,47 @@
 // The textures use an orthographic left profile. Model each fish as a chain
 // of tapered elliptical cross-sections with thinner dorsal and tail fins.
 const species = {
-  // Source rectangle, horizontal centre of body, height of spine, half-thickness
+  // Source rectangle, horizontal centre of body, height of spine, half-thickness, atlas
   clownfish: [12, 128, 494, 315, .39, .53, .123],
   tang: [520, 138, 494, 303, .41, .51, .089],
   butterfly: [7, 585, 492, 361, .58, .55, .079],
   emperor: [517, 586, 503, 355, .43, .49, .099],
-  idol: [12, 1068, 473, 397, .39, .55, .065]
+  idol: [12, 1068, 473, 397, .39, .55, .065],
+  anthias: [498, 1132, 522, 283, .38, .52, .079],
+  lionfish: [637, 19, 608, 582, .37, .53, .105, 'residents'],
+  mandarin: [639, 706, 612, 453, .38, .51, .12, 'residents'],
+  seahorse: [115, 3, 339, 610, .53, .44, .14, 'residents'],
+  whaleshark: [25, 43, 1499, 463, .38, .49, .088, 'roamers'],
+  sealion: [29, 577, 1488, 414, .42, .47, .095, 'roamers'],
+  whale: [0, 96, 1536, 400, .39, .43, .086, 'travellers'],
+  dolphin: [14, 550, 1520, 440, .4, .55, .071, 'travellers']
 };
 
-const cetaceans = {
-  whale: [0, 96, 1536, 400, .39, .43, .086],
-  dolphin: [14, 550, 1520, 440, .4, .55, .071]
-};
-
-function fishPainter(canvas, atlas, ctx, mammals) {
+function fishPainter(canvas, ctx, atlases) {
   // Devices with WebGL disabled use the same trajectories and gaze feedback.
   function flat(draw) {
     const { id, x, y, size, dir, bank, opacity } = draw;
-    const [sx, sy, sw, sh] = species[id] || cetaceans[id];
+    const [sx, sy, sw, sh,,,, sheet = 'scales'] = species[id];
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(bank);
     ctx.scale(-dir * size / sw, size / sw);
     ctx.globalAlpha = opacity;
-    ctx.drawImage(cetaceans[id] ? mammals : atlas, sx, sy, sw, sh, -sw / 2, -sh / 2, sw, sh);
+    ctx.drawImage(atlases[sheet], sx, sy, sw, sh, -sw / 2, -sh / 2, sw, sh);
     ctx.restore();
   }
 
   const fallback = { begin() {}, draw: flat };
   try {
     const gl = canvas.getContext('webgl', { alpha: true, antialias: false, depth: false });
-    return gl ? swimMesh(gl, canvas, atlas, mammals, flat) : fallback;
+    return gl ? swimMesh(gl, canvas, atlases, flat) : fallback;
   } catch (error) {
     console.warn('Using the 2D fish renderer.', error);
     return fallback;
   }
 }
 
-function swimMesh(gl, canvas, atlas, mammals, flat) {
+function swimMesh(gl, canvas, atlases, flat) {
   const program = gl.createProgram();
   function attach(type, source) {
     const shader = gl.createShader(type);
@@ -72,12 +75,21 @@ function swimMesh(gl, canvas, atlas, mammals, flat) {
       float x = u - .5 - mid * .47 * swing * swing - thickness * sin(swing);
       float y = v * cos(roll) - z * sin(roll);
       z = z * cos(roll) + v * sin(roll);
-      if (bend.x > 0.) {
-        // Cetaceans drive their flukes dorsoventrally. Project the spinal arc
+      if (bend.x < 0.) {
+        // The seahorse hangs upright. Its curled tail trails the torso and the
+        // little dorsal fin beats across the water behind its back.
+        float tail = smoothstep(.55,.87,grid.y);
+        float fin = smoothstep(.72,1.,u) * (1.-smoothstep(.07,.14,abs(grid.y-.51)));
+        float flick = sin(swim.x*8. - 20.*grid.y);
+        x = u-.5 + tail*.062*sin(swim.x-.8) - .054*flick*flick*fin;
+        y = v;
+        z = thickness + tail*.12*cos(swim.x-.8) + .14*fin*flick;
+      } else if (bend.x > 0.) {
+        // Marine mammals flex the spine vertically. Project the spinal arc
         // and its surface normals, letting the tail lag behind the peduncle.
         float beat = swim.x - 3.7*u;
         float tail = max(0.,u-.42);
-        float lift = (.36 + .18*bend.x) * tail;
+        float lift = (bend.x > 1. ? .32 : .36 + .18*bend.x) * tail;
         float pitch = lift*(2.*sin(beat)-3.7*tail*cos(beat));
         float fin = smoothstep(.61,.97,grid.y) * (1.-smoothstep(.49,.68,u));
         float arc = bend.y * (u-.40);
@@ -88,6 +100,13 @@ function swimMesh(gl, canvas, atlas, mammals, flat) {
         y = arcY + lift*tail*sin(beat) + lateral*cos(arc + pitch);
         y += .023 * fin * cos(swim.x-.7);
         z = thickness*cos(roll) + v*sin(roll);
+        if (bend.x > 1.) {
+          // Sea lions get their thrust from broad foreflipper strokes.
+          float sweep = sin(swim.x - .4) * fin;
+          x -= .057*sweep;
+          y += .062*sweep;
+          z += .08*fin*cos(swim.x);
+        }
         swing = pitch;
       }
       x = x * cos(yaw) + z * sin(yaw);
@@ -136,11 +155,11 @@ function swimMesh(gl, canvas, atlas, mammals, flat) {
   const grid = gl.getAttribLocation(program, 'grid');
   gl.enableVertexAttribArray(grid);
   gl.vertexAttribPointer(grid, 2, gl.FLOAT, false, 0, 0);
-  // Pad the two atlases to power-of-two sizes for WebGL 1 mipmaps.
-  function upload(source, width, height) {
+  // Pad to power-of-two sizes for WebGL 1 mipmaps.
+  function upload(source) {
     const texture = document.createElement('canvas');
-    texture.width = width;
-    texture.height = height;
+    texture.width = 2 ** Math.ceil(Math.log2(source.naturalWidth));
+    texture.height = 2 ** Math.ceil(Math.log2(source.naturalHeight));
     texture.getContext('2d').drawImage(source, 0, 0);
     const handle = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, handle);
@@ -150,10 +169,11 @@ function swimMesh(gl, canvas, atlas, mammals, flat) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, texture);
     gl.generateMipmap(gl.TEXTURE_2D);
-    return { width, height, handle };
+    return { width:texture.width, height:texture.height, handle };
   }
-  const scales = upload(atlas, 1024, 2048);
-  const skin = upload(mammals, 2048, 1024);
+  const textures = {};
+  for (const [id, image] of Object.entries(atlases)) textures[id] = upload(image);
+  const strokes = { seahorse:-1, whale:.5, dolphin:1, sealion:2 };
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
@@ -168,11 +188,10 @@ function swimMesh(gl, canvas, atlas, mammals, flat) {
   }
   function draw(f) {
     if (gl.isContextLost()) return flat(f);
-    const mammal = cetaceans[f.id];
-    const texture = mammal ? skin : scales;
+    const [x,y,w,h,cx,cy,r,sheet = 'scales'] = species[f.id];
+    const texture = textures[sheet];
     gl.bindTexture(gl.TEXTURE_2D, texture.handle);
-    const [x,y,w,h,cx,cy,r] = mammal || species[f.id];
-    gl.uniform2f(loc.bend, mammal ? (f.id === 'whale' ? .5 : 1) : 0, f.bend || 0);
+    gl.uniform2f(loc.bend, strokes[f.id] || 0, f.bend || 0);
     gl.uniform4f(loc.rect, x / texture.width, y / texture.height, w / texture.width, h / texture.height);
     gl.uniform4f(loc.shape, cx, cy, r, h / w);
     gl.uniform4f(loc.pose, f.x, f.y, -f.dir * f.size, f.bank);

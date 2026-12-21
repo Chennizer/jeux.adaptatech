@@ -14,7 +14,10 @@
   try { lang = localStorage.getItem('siteLanguage') || lang; } catch { /* Private browsing */ }
   const languages = {
     en: {
-      title: 'Coral Cove', hint: 'Look around. Hold your gaze for more.',
+      title: 'Coral Cove', hint: 'Look for 1.5 seconds to meet a new visitor.',
+      whaleshark:'Whale shark', sealion:'California sea lion', seahorse:'Spiny seahorse',
+      lionfish:'Red lionfish', mandarin:'Mandarinfish', anthias:'Lyretail anthias',
+      shrimp:'Peacock mantis shrimp', crab:'Reef crab',
       next:'Next', return:'Return', surprise:'Surprise', puffer:'Pufferfish', octopus:'Day octopus',
       clam:'Pearl shell', anemone:'Sea anemone', starfish:'Sea star', coral:'Staghorn coral', bubble:'Bubble',
       whale:'Humpback whale', dolphin:'Bottlenose dolphin', spiral:'A spiral of light',
@@ -27,7 +30,10 @@
       cycle: 'Time of day'
     },
     fr: {
-      title: 'La baie corail', hint: 'Regarde autour de toi. Fixe ton regard pour en voir plus.',
+      title: 'La baie corail', hint: 'Regarde 1,5 seconde pour voir un autre animal.',
+      whaleshark:'Requin-baleine', sealion:'Otarie de Californie', seahorse:'Hippocampe épineux',
+      lionfish:'Rascasse volante', mandarin:'Poisson-mandarin', anthias:'Barbier à queue de lyre',
+      shrimp:'Crevette-mante paon', crab:'Crabe de récif',
       next:'Suite', return:'Retour', surprise:'Surprise', puffer:'Poisson-ballon', octopus:'Poulpe de jour',
       clam:'Coquillage perlier', anemone:'Anémone de mer', starfish:'Étoile de mer', coral:'Corail corne de cerf', bubble:'Bulle',
       whale:'Baleine à bosse', dolphin:'Grand dauphin', spiral:'Spirale de lumière',
@@ -40,7 +46,10 @@
       cycle: 'Moment de la journée'
     },
     ja: {
-      title: 'サンゴの入り江', hint: '気になるものをじっと見てみよう',
+      title: 'サンゴの入り江', hint: '1.5秒見つめると、次の仲間がやってくるよ',
+      whaleshark:'ジンベエザメ', sealion:'カリフォルニアアシカ', seahorse:'イバラタツ',
+      lionfish:'ハナミノカサゴ', mandarin:'ニシキテグリ', anthias:'キンギョハナダイ',
+      shrimp:'モンハナシャコ', crab:'サンゴガニ',
       next:'次へ', return:'戻る', surprise:'お楽しみ', puffer:'ハリセンボン', octopus:'ワモンダコ',
       clam:'真珠貝', anemone:'イソギンチャク', starfish:'ヒトデ', coral:'ミドリイシ', bubble:'泡',
       whale:'ザトウクジラ', dolphin:'ハンドウイルカ', spiral:'光のうず',
@@ -68,6 +77,8 @@
     clownfish: [523, 659], turtle: [294, 392], jelly: [659, 784, 880],
     manta: [196, 294, 392], emperor: [440, 659, 880], butterfly: [330, 294],
     tang: [392, 523, 440], idol: [330, 440, 494], puffer: [330, 392, 523], octopus: [440, 330, 392],
+    whaleshark: [196, 294], sealion: [330, 494, 392], seahorse: [659, 880],
+    lionfish: [294, 440, 523], mandarin: [523, 784, 659], anthias: [659, 523], shrimp: [494, 784], crab: [392, 330],
     clam: [392, 523, 659], starfish: [523, 784], anemone: [440, 523], bubble: [880, 659], coral: [494, 659, 784]
   };
   const AudioEngine = window.AudioContext || window.webkitAudioContext;
@@ -123,11 +134,11 @@
   const water = document.querySelector('#water');
   const ctx = water.getContext('2d');
   const fishLayer = document.querySelector('#fish');
-  const atlas = document.querySelector('#scales');
   const carapace = document.querySelector('#carapace');
-  const travellers = document.querySelector('#travellers');
+  const atlases = {};
+  for (const id of ['scales', 'travellers', 'roamers', 'residents']) atlases[id] = document.getElementById(id);
   const ledge = document.querySelector('#ledge');
-  const sun = document.querySelector('.sunlight');
+  const sunlight = waterLight(ctx);
   const phosphor = document.querySelector('.phosphor');
   const reef = document.querySelector('.night');
   const sunset = document.querySelector('.sunset');
@@ -156,21 +167,21 @@
     // overlap so daylight doesn't flash through a dusk-to-night transition.
     reef.style.opacity = clamp(night / max(.001, 1 - amber)).toFixed(3);
     sunset.style.opacity = amber.toFixed(3);
-    sun.style.transform = 'scaleX(1.25) rotate(' + (5 * sin(time * .19)) + 'deg)';
-    sun.style.opacity = (.48 + .16 * sin(time * .3) - .22 * night).toFixed(2);
     const bloom = moment?.f.id === 'bloom';
     phosphor.style.opacity = bloom ? (visibility * night * (.7 + .21 * sin(time*1.63) + .09 * moment.f.active)).toFixed(2) : '0';
   }
 
-  // Rows are also the six stationary groups in reduced motion. When swimming,
-  // stagger departures so a new visitor always has space to arrive.
+  // Each column has its own cast so a single replacement never duplicates
+  // a neighbour. Next still selects a whole trio.
   const groups = [
     ['clownfish', 'turtle', 'clam'],
     ['puffer', 'jelly', 'octopus'],
     ['tang', 'manta', 'anemone'],
     ['butterfly', 'emperor', 'starfish'],
     ['idol', 'turtle', 'coral'],
-    ['clownfish', 'manta', 'bubble']
+    ['mandarin', 'whaleshark', 'shrimp'],
+    ['lionfish', 'seahorse', 'crab'],
+    ['anthias', 'sealion', 'bubble']
   ];
   const encounters = ['whale', 'spiral', 'dolphin', 'family', 'bloom'];
   const life = [];
@@ -185,6 +196,14 @@
     ['manta', 'Mobula alfredi', 326, 5.1, '#88eeff'],
     ['emperor', 'Pomacanthus imperator', 258, 2.5, '#ffdc85'],
     ['jelly', 'Mastigias papua', 158, 4.1, '#f5baff'],
+    ['whaleshark', 'Rhincodon typus', 413, 4.8, '#94ffff'],
+    ['sealion', 'Zalophus californianus', 368, 3.35, '#ffcd82'],
+    ['seahorse', 'Hippocampus histrix', 125, 3.9, '#ffde80'],
+    ['lionfish', 'Pterois volitans', 226, 3.5, '#ffac94'],
+    ['mandarin', 'Synchiropus splendidus', 228, 2.05, '#67ffe7'],
+    ['anthias', 'Pseudanthias squamipinnis', 240, 1.9, '#ff99c9'],
+    ['shrimp', 'Odontodactylus scyllarus', 248, 3.5, '#7effea'],
+    ['crab', 'Trapezia', 267, 4.3, '#ffa782'],
     ['clam', 'Bivalvia', 241, 5.6, '#ffccf0'],
     ['octopus', 'Octopus cyanea', 286, 5.4, '#ffaf89'],
     ['anemone', 'Entacmaea quadricolor', 273, 4.5, '#ffc3d1'],
@@ -210,9 +229,12 @@
   const smooth = n => clamp(n) ** 2 * (3 - 2 * clamp(n));
   const next = document.querySelector('#next');
   const surprise = document.querySelector('#surprise');
-  let journey = 4;
+  let groupIndex = 0;
+  const lanes = [10, 7, 4].map(start => ({ start, age:start, row:0, exchange:null }));
+  const departTime = 1.35, arrivalTime = 1.1;
   let performer = null;
-  let dwell, release, captionTimer;
+  let dwell, release, captionTimer, holdTimer, parked;
+  let pointerX, pointerY;
   let eventIndex = 0, moment = null, untilVisit = 30;
   let transition = null, visibility = 1;
   let floor;
@@ -249,24 +271,83 @@
     if (reducedMotion.matches) render(0);
   }
 
-  function look(f, instant = false) {
+  function look(f, instant = false, pointer = false) {
     if (paused || transition) return;
     if (focus !== f) {
       clearTimeout(dwell);
+      clearTimeout(holdTimer);
       if (focus && focus === performer) {
         // A brief glance still plays the whole greeting. A change of target
         // immediately hands it off, including after a moment of gaze drift.
-        const end = performer.magic ? 5.75 : 2.7;
+        const end = performer.magic ? 3.6 : 2.7;
         const remaining = reducedMotion.matches ? 0 : (end - performer.response) * 1000;
         release = setTimeout(settle, max(380, remaining));
       }
       focus = f;
       if (f && f === performer) clearTimeout(release);
       else if (f && !instant) dwell = setTimeout(() => engage(f), 100);
+      // Measure continuous time on the actual target, including the short
+      // greeting delay. A greeting can continue after the gaze has left.
+      if (f && pointer) holdTimer = setTimeout(() => moveOn(f, true), 1500);
     }
     if (f && instant) {
       clearTimeout(dwell);
       engage(f);
+    }
+  }
+
+  function selectGroup(index) {
+    groupIndex = index % groups.length;
+    for (const lane of lanes) {
+      lane.row = groupIndex;
+      lane.age = lane.start;
+      lane.exchange = null;
+    }
+  }
+
+  function moveOn(f, pointer) {
+    if (paused || document.hidden || transition || focus !== f || f.el.hidden) return;
+    // Require a fresh look after a swap, even if the incoming animal passes
+    // right under an eye tracker's resting pointer.
+    if (pointer) parked = { x:pointerX, y:pointerY };
+    if (moment) {
+      changeScene('depart');
+      return;
+    }
+    leave();
+    settle();
+    untilVisit = max(untilVisit, 12);
+    const lane = lanes[f.lane];
+    lane.exchange = { age:0, keyboard:!pointer };
+    if (reducedMotion.matches) {
+      advanceExchange(lane, departTime + arrivalTime);
+      render(0);
+    }
+  }
+
+  function advanceExchange(lane, dt) {
+    const swap = lane.exchange;
+    const before = swap.age;
+    swap.age += dt;
+    if (before < departTime && swap.age >= departTime) {
+      // Step through all eight rows in a different order than the Next button.
+      lane.row = (lane.row + 5) % groups.length;
+      // Give late arrivals time to linger while preserving staggered visits.
+      if (lane.age > 15) lane.age -= 12;
+      lane.age = max(2, lane.age);
+    }
+    if (swap.age >= departTime + arrivalTime) {
+      lane.exchange = null;
+      const incoming = animalsById[groups[lane.row][lanes.indexOf(lane)]];
+      if (swap.keyboard) {
+        queueMicrotask(() => {
+          if (document.activeElement === document.body) incoming.el.focus({preventScroll:true});
+        });
+      } else if (parked && !transition && !performer) {
+        // The resting gaze can still learn the newcomer’s name.
+        identify(incoming);
+        captionTimer = setTimeout(() => identify(null), 2400);
+      }
     }
   }
 
@@ -299,7 +380,7 @@
       moment = null;
       updateControls();
       identify(null);
-      journey = [0, 3, 1][i] * 24 + 4;
+      selectGroup([0, 3, 1][i]);
       render(0);
     }
   }));
@@ -312,6 +393,7 @@
     settle();
     identify(null);
     transition = { kind, age:0 };
+    if (kind !== 'depart') parked = null;
     if (reducedMotion.matches) {
       advanceScene(1.5);
       render(0);
@@ -332,13 +414,16 @@
     visibility = smooth(abs(age - .65) / .65);
     if (before < .65 && age >= .65) {
       for (const f of life) f.active = 0;
+      for (const lane of lanes) {
+        if (lane.exchange) advanceExchange(lane, departTime + arrivalTime);
+      }
       if (transition.kind === 'encounter') {
         const id = encounters[eventIndex++ % encounters.length];
         moment = { f:animalsById[id], age:0, duration:id === 'whale' ? 15 : 12 };
         identify(moment.f);
       } else {
         moment = null;
-        if (transition.kind === 'next') journey = ((Math.floor(journey / 24) + 1) % groups.length) * 24 + 4;
+        if (transition.kind === 'next') selectGroup(groupIndex + 1);
         untilVisit = 43;
       }
       updateControls();
@@ -351,7 +436,7 @@
   for (const f of life) {
     const el = f.el;
     el.addEventListener('pointerenter', e => {
-      if (e.pointerType !== 'touch' && !keyboardFocus()) look(f);
+      if (e.pointerType !== 'touch' && !keyboardFocus()) track(e);
     });
     el.addEventListener('pointerleave', e => {
       if (e.pointerType !== 'touch' && focus === f && !keyboardFocus()) look(null);
@@ -360,7 +445,11 @@
       if (el.matches(':focus-visible')) look(f, true);
     });
     el.addEventListener('blur', () => { if (focus === f) look(null); });
-    el.addEventListener('click', () => {
+    el.addEventListener('click', e => {
+      if (e.detail === 0 && keyboardFocus() && focus === f) {
+        moveOn(f, false);
+        return;
+      }
       if (!el.classList.contains('active')) {
         look(f, true);
         if (!el.matches(':hover,:focus-visible')) look(null);
@@ -373,10 +462,17 @@
   }
   function track(e) {
     if (paused) return;
+    pointerX = e.clientX;
+    pointerY = e.clientY;
+    if (parked) {
+      const travel = Math.hypot(pointerX - parked.x, pointerY - parked.y);
+      if (e.type !== 'pointerdown' && travel < max(38, 78*unit)) return;
+      parked = null;
+    }
     const touch = e.pointerType === 'touch';
     const target = touch ? document.elementFromPoint(e.clientX, e.clientY) : e.target;
     const f = life.find(item => item.el === target);
-    look(f || null, touch || e.type === 'pointerdown');
+    look(f || null, touch || e.type === 'pointerdown', true);
   }
   function leave() {
     look(null);
@@ -384,17 +480,17 @@
   scene.addEventListener('pointermove', track);
   scene.addEventListener('pointerdown', track);
   scene.addEventListener('pointerup', e => { if (e.pointerType === 'touch') leave(); });
-  scene.addEventListener('pointerleave', leave);
+  scene.addEventListener('pointerleave', () => { parked = null; leave(); });
   scene.addEventListener('pointercancel', leave);
   window.addEventListener('blur', leave);
   window.addEventListener('focus', () => {
     const hovered = life.find(f => f.el.matches(':hover,:focus-visible'));
-    if (hovered) look(hovered);
+    if (hovered && !parked) look(hovered, false, !keyboardFocus());
   });
 
   // Keep the gaze target anchored even while its inhabitant moves closer.
   function place(f, x, y, width, height) {
-    f.el.hidden = f.opacity < .38 || Boolean(transition);
+    f.el.hidden = f.opacity < .38 || Boolean(transition) || Boolean(f.leaving) || f.arriving > 0;
     if (f.el.hidden) return;
     const bw = max(84, width), bh = max(88, height);
     f.el.style.width = bw + 'px';
@@ -406,11 +502,11 @@
   function react(f, dt) {
     const still = reducedMotion.matches;
     const selected = f === performer;
-    const releaseRate = f.id === 'puffer' && !performer ? 2.4 : 6;
+    const releaseRate = f.leaving || (f.id === 'puffer' && !performer) ? 2.4 : 6;
     f.active += (Number(selected) - f.active) * (still ? 1 : 1 - Math.exp(-dt * (selected ? 7 : releaseRate)));
-    if (selected) {
+    if (selected || f.leaving) {
       f.response += dt;
-      if (focus === f && !f.magic && f.response >= 3) {
+      if (focus === f && !f.magic && f.response >= .94) {
         f.magic = true;
         play(f.variant ? [659, 784] : [523, 784]);
       }
@@ -420,20 +516,24 @@
     const t = f.t = still ? 3.95 : f.response;
     f.approach = f.active * (.22 + .78 * smooth((t - .48) / .94));
     f.show = f.approach * (1 - smooth((t - 4.85) / 1.6));
-    f.bonus = (f.magic || still) ? f.active * smooth((t - 3) / .78) * (1 - smooth((t - 5) / 1.6)) : 0;
+    f.bonus = still ? f.active : f.magic ? f.active * smooth((t - .94) / .51) * (1 - smooth((t - 2.3) / 1.6)) : 0;
     f.rest = f.active * smooth((t - 5) / 1.45);
     const speed = performer && !selected ? .34 : 1 + .76 * f.show - .58 * f.rest;
-    f.phase += dt * speed * TAU / f.period;
+    f.phase += dt * (speed + (f.leaving ? 1.3 : 0)) * TAU / f.period;
   }
 
-  function visit(lane, dt) {
+  function visit(slot, lane, dt) {
     const still = reducedMotion.matches;
-    const progress = (journey + (still ? 0 : [6, 3, 0][lane])) / 24;
-    const f = animalsById[groups[Math.floor(progress) % groups.length][lane]];
-    const t = still ? [.44, .29, .5][lane] : progress % 1;
-    const near = still ? 1 : smooth(min(t, 1 - t) * 13);
+    const f = animalsById[groups[slot.row][lane]];
+    const t = still ? [.44, .29, .5][lane] : slot.age / 24;
+    const swap = slot.exchange;
+    f.lane = lane;
+    f.leaving = swap && swap.age < departTime;
+    f.exit = f.leaving ? smooth(swap.age / departTime) : 0;
+    f.arriving = swap && !f.leaving ? 1 - smooth((swap.age - departTime) / arrivalTime) : 0;
+    const near = (still ? 1 : smooth(min(t, 1 - t) * 13)) * (1 - f.arriving);
     react(f, dt);
-    f.opacity = visibility * (near + (1 - near) * f.active);
+    f.opacity = visibility * (near + (1 - near) * f.active) * (1 - smooth((f.exit - .28) / .72));
     if (lane === 2) {
       f.size = f.width * unit * (tall ? 1.27 : 1);
       f.cx = f.x = w * .5;
@@ -451,14 +551,16 @@
       x = tall ? .738 - .113 * u : .78 - .156 * u;
       y = (tall ? .435 : .318) + .028 * wave;
       if (f.id === 'jelly') y += (tall ? -.04 : .058) + .028 * cos(t * TAU);
+      if (f.id === 'seahorse' && !tall) y += .055;
+      if (f.id === 'sealion' && !tall) y += .04;
     }
     f.dir = lane === 0 ? 1 : -1;
-    f.cx = w * (x - f.dir * .05 * (1 - near) * (t < .5 ? 1 : 0));
+    f.cx = w * (x - f.dir * (f.arriving ? .15 * f.arriving : .05 * (1 - near) * (t < .5 ? 1 : 0)));
     f.cy = h * y;
     const size = f.width * unit * (1 + .045 * wave);
     const aspect = species[f.id] ? species[f.id][3] / species[f.id][2] :
       f.id === 'jelly' ? 1.64 : f.id === 'turtle' ? .56 : .74;
-    place(f, f.cx, f.cy, size * 1.22, size * aspect * 1.34);
+    place(f, f.cx, f.cy, size * 1.22, size * max(.54, aspect * 1.34));
     pose(f, size, near, u);
     return f;
   }
@@ -529,6 +631,39 @@
         roll = .36 * stroke;
         reach = .21 * swing;
         break;
+      case 'mandarin':
+      case 'anthias':
+        reach = .16 * swing;
+        rise = .17 * stroke;
+        pitch = .39 * swing;
+        roll = (f.id === 'anthias' ? -.35 : .43) * stroke;
+        yaw = .43 * swing;
+        break;
+      case 'lionfish':
+        pitch = .19 * swing;
+        yaw = -.51 * stroke;
+        roll = .26 * swing;
+        zoom = .3;
+        break;
+      case 'seahorse':
+        reach = .14 * swing;
+        rise = .28 * stroke;
+        pitch = .27 * swing;
+        zoom = .24;
+        break;
+      case 'sealion':
+        reach = .13 * stroke;
+        rise = -.04 * stroke + .02 * swing;
+        pitch = .14 * swing;
+        roll = .3 * stroke;
+        zoom = .2;
+        break;
+      case 'whaleshark':
+        rise = .055 * stroke;
+        yaw = .24 * swing;
+        pitch = .11 * swing;
+        zoom = .2;
+        break;
     }
     // Repeated visits alternate a dip and an upward bank. The second beat
     // turns the animal toward the viewer and lights up its markings.
@@ -547,6 +682,19 @@
     f.x = max(edge, min(w - edge, f.x));
     if (f.id === 'manta') f.y = max(edge, f.y);
     if (f.id === 'jelly') f.y = max(f.size * .86 + .083*h, f.y);
+    if (f.id === 'seahorse') f.y = max(f.size * .93 + .07*h, f.y);
+    if (f.id === 'lionfish') f.y = max(f.size * .5 + .065*h, f.y);
+    if (f.id === 'sealion') f.y = max(f.size * .52 + .055*h, f.y);
+    // Swim into depth, leaving a clear gap before the next visitor glides in.
+    // Upright swimmers rise on the current instead of turning broadside.
+    const vertical = f.id === 'jelly' || f.id === 'seahorse';
+    const dive = f.exit;
+    f.x += f.dir * min(w*.24, size*1.37) * dive * (vertical ? .29 : 1);
+    f.y += h * (f.arriving*.055 - dive * (vertical ? .24 : .14) + .038*sin(TAU*dive));
+    f.bank += f.dir * (.2*sin(TAU*dive) - .32*dive + .12*f.arriving);
+    f.yaw -= .87 * dive;
+    f.roll += .32 * sin(PI*dive);
+    f.size *= 1 - .75*dive;
   }
 
   const plankton = Array.from({length:36}, () => ({
@@ -589,6 +737,7 @@
   // Only a little suspended light in the open water. Save bubbles, wakes and
   // glints for the animal that is greeting the player.
   function currents(attention) {
+    sunlight.surface(w, h, time, night, amber, attention);
     for (const p of plankton) {
       const x = w * wrap(p.x + time * .0014, 1) + sin(time * .19 + p.phase) * 12;
       const y = h * wrap(p.y - time * .0036 * p.r, 1);
@@ -650,9 +799,9 @@
     const strength = f.active * sin(PI * clamp(t / 3.65));
     const color = f.color;
     glow(f.x, f.y, f.size * .89, color, .41 * f.active + .3 * strength + .32 * f.bonus - .16 * f.rest);
-    if (f.bonus > .005 && f.id !== 'clownfish') {
+    if (f.bonus > .005 && !['clownfish','sealion','whaleshark','seahorse','lionfish'].includes(f.id)) {
       // A second, quieter constellation follows the signature gesture.
-      const p = smooth((f.t - 3) / 2.75);
+      const p = smooth((f.t - .94) / 2.75);
       for (let i = 0; i < 4; i++) {
         const angle = PI * ((f.variant ? -p : p) + i * .5);
         const r = f.size * (.39 + .21 * p);
@@ -669,7 +818,7 @@
       // upwards even as the fish dips back down on the next stroke.
       ctx.restore();
       if (f.bonus > 0) {
-        const p = smooth((f.t - 3) / 3.6);
+        const p = smooth((f.t - .94) / 3.6);
         const r = f.size * (.22 + .045 * f.variant) * f.bonus;
         const x = f.x + f.size * (.45 + .36 * p);
         const y = f.y + f.size * (.045 - .56 * p);
@@ -694,6 +843,30 @@
         glint(x + .6 * r, y - .72 * r, 11 * unit * fade, color, fade);
       }
       return;
+    } else if (f.id === 'sealion') {
+      // Balance a bubble on the tip of the nose, then toss it into the light.
+      const arc = sin(PI*clamp((f.t-.52)/1.63));
+      const r = 9 * f.approach;
+      const y = -8 - r - 8*arc;
+      if (r > .1) {
+        bubble(48+4*arc, y, r, f.active);
+        glint(48+4*arc+r*.67, y-.7*r, r*.38, color, f.active);
+      }
+    } else if (f.id === 'whaleshark' || f.id === 'lionfish') {
+      const shark = f.id === 'whaleshark';
+      for (let i=0; i<6; i++) {
+        const p = clamp((t-.18*i)/1.03);
+        const gleam = sin(PI*p);
+        const x = shark ? 36-i*12 : 37-i*14;
+        const y = shark ? -10-(i===3 ? 6 : 0) : -52+(i-2.2)**2*2;
+        glint(x,y,(shark ? 3.6 : 6)*gleam,color,f.active*gleam);
+      }
+    } else if (f.id === 'seahorse') {
+      for (let i=0; i<3; i++) {
+        const p = clamp((t-.3*i)/1.9);
+        const lift = f.active*sin(PI*p);
+        if (lift > .01) bubble(52+16*p, -31-p*62, (7+2*i)*lift, lift);
+      }
     } else if (f.id === 'jelly') {
       for (let i = 0; i < 2; i++) {
         const p = clamp((t - i * .85) / 2.75);
@@ -728,7 +901,7 @@
         const a = t * 1.7 + i * TAU / 3;
         glint(cos(a) * 58, sin(a) * 47, 7.5 * strength, color, strength);
       }
-    } else if (f.id === 'idol' || f.id === 'tang') {
+    } else if (['idol','tang','mandarin','anthias'].includes(f.id)) {
       const idol = f.id === 'idol';
       // Silken waves trail the long pennant or the tail of the banking tang.
       for (let i = 0; i < 2; i++) {
@@ -797,15 +970,26 @@
       if (moment) {
         moment.age += dt;
         if (moment.age >= moment.duration) changeScene('return');
+      } else if (lanes.some(lane => lane.exchange)) {
+        for (const lane of lanes) {
+          if (lane.exchange) advanceExchange(lane, dt);
+        }
       } else if (!focus && !performer) {
-        journey += dt;
+        for (const lane of lanes) {
+          lane.age += dt;
+          if (lane.age >= 24) {
+            lane.age -= 24;
+            lane.row = (lane.row + 1) % groups.length;
+            if (lane === lanes[2]) groupIndex = (groupIndex + 1) % groups.length;
+          }
+        }
         untilVisit -= dt;
         if (untilVisit <= 0) changeScene('encounter');
       }
     }
     cycleTime = (cycleTime + dt) % 112;
     changeLight(dt);
-    const visitors = moment ? [moment.f] : [0, 1, 2].map(lane => visit(lane, dt));
+    const visitors = moment ? [moment.f] : lanes.map((lane, i) => visit(lane, i, dt));
     for (const f of life) {
       if (!visitors.includes(f)) {
         f.el.hidden = true;
@@ -819,14 +1003,17 @@
       react(f, dt);
       f.opacity = visibility;
       currents(.35);
-      const rect = ocean(f, reducedMotion.matches ? .5 : age / duration, w, h, unit, night, reducedMotion.matches);
+      const exit = transition?.kind === 'depart' ? smooth(transition.age / .65) : 0;
+      const rect = ocean(f, reducedMotion.matches ? .5 : age / duration, w, h, unit, night, reducedMotion.matches, exit);
       place(f, ...rect);
       return;
     }
     const attention = clamp(visitors.reduce((sum, f) => sum + f.active, 0));
     currents(attention);
-    if (visitors[2].id !== 'bubble') {
-      shore.ledge(w, h, floor, unit, night, visibility * (1 - attention * .24 + visitors[2].active * .24));
+    const bottom = visitors[2];
+    const shelf = bottom.id === 'bubble' ? 1 - bottom.opacity : 1;
+    if (shelf > 0) {
+      shore.ledge(w, h, floor, unit, night, visibility * shelf * (1 - attention * .24 + bottom.active * .24));
     }
     for (const f of visitors) animal(f, attention);
   }
@@ -872,6 +1059,7 @@
     pause.setAttribute('aria-label', paused ? labels.resume : labels.pause);
     [...periods, next, surprise].forEach(b => b.disabled = paused);
     clearTimeout(dwell);
+    clearTimeout(holdTimer);
     if (paused) {
       clearTimeout(release);
       if (enabled) audio.suspend();
@@ -883,18 +1071,24 @@
     refresh();
   });
 
-  Promise.all([atlas, carapace, travellers, ledge].map(img => img.decode())).then(() => {
-    painter = fishPainter(fishLayer, atlas, ctx, travellers);
-    shore = reefArtist(ctx, ledge, atlas);
+  Promise.all([...Object.values(atlases), carapace, ledge].map(img => img.decode())).then(() => {
+    painter = fishPainter(fishLayer, ctx, atlases);
+    shore = reefArtist(ctx, ledge, atlases, sunlight);
     ocean = makeEncounters(ctx, painter, carapace, shore, glow, glint);
     window.addEventListener('resize', resize);
     reducedMotion.addEventListener('change', () => {
       if (transition) advanceScene(1.5);
+      for (const lane of lanes) {
+        if (lane.exchange) advanceExchange(lane, departTime + arrivalTime);
+      }
       leave();
       settle();
       refresh();
     });
-    document.addEventListener('visibilitychange', refresh);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) leave();
+      refresh();
+    });
     resize();
     refresh();
   });

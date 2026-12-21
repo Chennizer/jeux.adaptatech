@@ -12,18 +12,18 @@ function makeEncounters(ctx, painter, turtle, shore, glow, glint) {
   const brush = tile.getContext('2d');
   brush.setTransform(2, 0, 0, 2, 400, 400);
 
-  function mammal(f, p, w, h, unit, still) {
+  function mammal(f, p, w, h, unit, still, exit) {
     const whale = f.id === 'whale';
     const turn = whale || still ? 0 : ease((p - .255) / .48);
     const spin = tau * turn;
     const depth = sin(PI * p);
     const loop = min(.147 * h, .175 * w);
     const size = min((whale ? 1.34 : .68) * h, (whale ? .92 : .68) * w)
-      * (.68 + .32 * depth + f.show * .055);
+      * (.68 + .32 * depth + f.show * .055) * (1 - exit*.47);
     const travel = whale ? .5 - p : .5 - .5 * (ease(p / .32) + ease((p - .68) / .32));
-    const x = w * (.5 + travel * 1.04) - loop * sin(spin);
-    const y = whale ? h * (.49 - .10 * depth + .025 * sin(4 * PI * p)) :
-      .46 * h + loop * cos(spin) - .12 * h * (1 - depth);
+    const x = w * (.5 + travel * 1.04 - exit*.26*cos(spin)) - loop * sin(spin);
+    const y = (whale ? h * (.49 - .10 * depth + .025 * sin(4 * PI * p)) :
+      .46 * h + loop * cos(spin) - .12 * h * (1 - depth)) - .14*h*exit;
     const phase = p * tau * (whale ? 2.6 : 5.3);
     const bank = spin + .09 * cos(phase - .8) + (whale ? .085 : .13 * sin(p*tau));
     glow(x, y, .64*size, '#82efff', f.opacity * (.16 + .39 * f.active));
@@ -151,12 +151,12 @@ function makeEncounters(ctx, painter, turtle, shore, glow, glint) {
     return [w*.5, floor-width*.37, width*1.2, width];
   }
 
-  return (f,p,w,h,unit,night,still) => {
+  return (f,p,w,h,unit,night,still,exit) => {
     switch (f.id) {
       case 'whale':
-      case 'dolphin': return mammal(f, p, w, h, unit, still);
-      case 'family': return family(f, p, w, h);
-      case 'spiral': return spiral(f, p, w, h);
+      case 'dolphin': return mammal(f, p, w, h, unit, still, exit);
+      case 'family': return family(f, p + .34*exit, w, h);
+      case 'spiral': return spiral(f, p + .15*exit, w, h);
       case 'bloom': return luminous(f, p, w, h, unit, night);
     }
   };

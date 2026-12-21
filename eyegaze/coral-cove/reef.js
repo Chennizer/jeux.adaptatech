@@ -1,6 +1,6 @@
 // The reef sits on its own painted shelf. All the foreground pieces share a
 // local stage 300 units wide, with the surface of the rock at y = 0.
-function reefArtist(ctx, rocks, fish) {
+function reefArtist(ctx, rocks, atlases, sunlight) {
   const { PI, cos, sin, abs, min, max } = Math;
   const tau = 2 * PI;
   const clip = n => min(1, max(0, n));
@@ -55,6 +55,7 @@ function reefArtist(ctx, rocks, fish) {
     ctx.save();
     ctx.globalAlpha = opacity * (.94 - night * .56);
     ctx.drawImage(rocks, 0, 0, 1536, 320, x, seam - 320 * scale, width, 320 * scale);
+    sunlight.stone(w / 2, floor, scale);
     const drop = h - seam;
     const base = min(drop * 1.5, scale * 184);
     ctx.drawImage(rocks, 0, 320, 1536, 116, x, seam - .6, width, base);
@@ -183,7 +184,7 @@ function reefArtist(ctx, rocks, fish) {
         c.translate(x, -52 - 75 * approach - 60 * bonus);
         c.rotate(.18 * sin(phase) - side * .16 * bonus);
         c.scale(side * fishSize / 494, fishSize / 494);
-        c.drawImage(fish, 12, 128, 494, 315, -247, -157, 494, 315);
+        c.drawImage(atlases.scales, 12, 128, 494, 315, -247, -157, 494, 315);
         c.restore();
       }
       for (let i = 0; i < 15; i++) {
@@ -305,6 +306,11 @@ function reefArtist(ctx, rocks, fish) {
 
   function octopus(f) {
     const { phase, show, approach, variant, bonus, rest } = f;
+    c.save();
+    // Push off from the den, drawing the arms in close on the way out.
+    c.translate(141*f.exit, -211*f.exit);
+    c.rotate(.53*f.exit);
+    c.scale(1-.72*f.exit, 1-.51*f.exit);
     const lift = approach - rest * .23;
     const hue = 10 + (variant ? 124 : -103) * (bonus + .29 * show);
     const tone = (offset, l) => 'hsl(' + (hue + offset) + ', 79%, ' + l + '%)';
@@ -391,6 +397,7 @@ function reefArtist(ctx, rocks, fish) {
     }
     c.restore();
     arm(4); arm(5); arm(6); arm(7);
+    c.restore();
     // An uneven outcrop in front of the den conceals the folded arms.
     for (const [x,y,r] of [[-74,-18,55],[61,-21,56],[0,-11,63],[-106,-4,31],[91,-2,34]]) {
       c.save();
@@ -408,6 +415,85 @@ function reefArtist(ctx, rocks, fish) {
     if (bonus > .04) {
       for (let i=0;i<5;i++) star(110*cos(i+f.t),neck-25+104*sin(i+f.t),bonus*8,'#ffcdb5');
     }
+  }
+
+  function shrimp(f) {
+    const { phase, show, bonus, variant } = f;
+    const hop = show * (.5 - .5*cos(f.t*5.1));
+    c.save();
+    c.translate((variant ? 1 : -1)*hop*29, -84 - 46*hop - 3*sin(phase));
+    c.rotate(.075*sin(phase) + .23*hop);
+    // The paired feelers fan out just before a spring from the hind legs.
+    for (const side of [-1, 1]) {
+      c.beginPath();
+      c.moveTo(-86,-41);
+      c.quadraticCurveTo(-136,-102-32*show,-170,-70+25*side+17*sin(phase+.7*side));
+      paint(null, line(-92,-41,-168,-84,'#ffc349','#ff6046','#ff154300'), 2);
+    }
+    c.drawImage(atlases.residents, 2, 765, 617, 403, -136,-90,272,178);
+    for (let i=0; i<6; i++) {
+      const shine = show * ease(1 - abs(f.t*6 - 3.5 - i)*.68);
+      const x = -43 + 28*i, y = -35 + 3*i;
+      star(x,y,shine*13,'#adfffc');
+    }
+    star(-98,-73,9*bonus,'#fff7d1');
+    c.restore();
+  }
+
+  function crab(f) {
+    const {phase, show, bonus, variant} = f;
+    const edge = '#7a2639';
+    const shell = line(0,-42,0,30,'#fff5a8','#ffad50','#f05137','#a02346');
+    const step = phase * (f.leaving ? 4 : 1.5);
+    c.save();
+    c.translate(14*show*sin(step), -52 - 19*show + 3*sin(phase));
+    for (const side of [-1,1]) {
+      c.save();
+      c.scale(side, 1);
+      // Opposite legs alternate support as the crab steps sideways.
+      for (let i=0; i<4; i++) {
+        const gait = step + i*2.8 + side*1.57;
+        const knee = 106 - i*10 + 5*cos(gait);
+        const foot = knee + 43 - i*5 + (f.leaving ? 16 : 4)*cos(gait);
+        const y = 45 + 19*show + 4*i - (f.leaving ? 22 : 7)*max(0,sin(gait));
+        c.beginPath();
+        c.moveTo(42, -21+i*9);
+        c.lineTo(knee, -23 + i*10);
+        c.quadraticCurveTo(foot, y-37, foot, y);
+        c.quadraticCurveTo(foot-12,y-26,knee-4,-6+i*9);
+        c.lineTo(40,5+i*8);
+        paint(line(knee, -16, foot, y, '#ffc36a','#f75c37','#bb2847','#fff3a6'),edge,2);
+        oval(knee-3,-15+i*10,8,7,shell,edge,1.7);
+      }
+      const wave = show * (side === (variant ? -1 : 1) ? 1 : .33);
+      c.translate(53,-4);
+      c.rotate(-wave*(.92 + .23*cos(phase*2)) + .06*cos(phase));
+      ink('M-8-11 Q45-19 58-32 L64-8 Q21 24-10 12Z',shell,edge,2);
+      c.translate(60,-24);
+      c.rotate(-.47+.32*wave);
+      c.save();
+      c.rotate(-.44*wave*(.5+.5*cos(phase*3)));
+      ink('M-12-12 Q-40-34-12-61 Q-14-40 14-22L16 0Z',
+        line(0,-60,0,-9,'#fff8d0','#ffbf74','#e34936'),edge,2);
+      c.restore();
+      ink('M-21 9 C-32-18-10-25 9-30 Q25-36 23-57 C51-32 36 23 8 24 Q-13 24-21 9Z',
+        sphere(7,-19,47,'#ffde84','#fa663b','#be2546'),edge,2);
+      ink('M-11-12Q-2-26 15-24Q-3-19-11-12','#ffefbd');
+      star(30,-31,10*bonus,'#ffe08b');
+      c.restore();
+    }
+    ink('M-80-12 Q-72-40-40-34 Q0-45 40-34 Q72-40 80-12 L74-5 79 1 Q63 38 0 37 Q-63 38-79 1 L-74-5Z',
+      shell,edge,2.8);
+    ink('M-61 12Q0 34 61 12Q0 52-61 12','#ffc984');
+    for (let j=0; j<25; j++) {
+      oval(66*sin(j*2.4), -8+13*cos(j*5.29), 2.5, 1.8, '#ffe5a6b8');
+    }
+    for (const side of [-1,1]) {
+      const x = side*37, y = -35 - 9*show + 2*sin(step*.4+side);
+      oval(x,-25,12,20,shell,edge,2);
+      eye(x,y,11,ease(1-abs(f.t-.72)*6));
+    }
+    c.restore();
   }
 
   function puffer(surface, f) {
@@ -510,6 +596,8 @@ function reefArtist(ctx, rocks, fish) {
       case 'clam': clam(f); break;
       case 'bubble': bubbles(f); break;
       case 'octopus': octopus(f); break;
+      case 'shrimp': shrimp(f); break;
+      case 'crab': crab(f); break;
       case 'starfish': starfish(f); break;
       case 'anemone': anemone(f); break;
       case 'coral':
@@ -525,8 +613,21 @@ function reefArtist(ctx, rocks, fish) {
     ctx.save();
     ctx.globalAlpha = f.opacity * (1 - night * .17 * (1 - f.active));
     ctx.translate(f.x,floor);
-    const k = f.size / 300 * (1 + .12*f.show + .06*f.active);
+    const k = f.size / 300 * (1 + .12*f.show + .06*f.active) * (1 - .36*f.arriving);
     ctx.scale(k,k);
+    const drift = f.exit - f.arriving;
+    if (f.id === 'crab' || f.id === 'shrimp' || f.id === 'starfish') {
+      ctx.translate((f.id === 'shrimp' ? -1 : 1) * 258 * drift, -18*f.exit);
+      if (f.id === 'shrimp') ctx.translate(0,-79*f.exit);
+    } else if (f.id === 'bubble') {
+      ctx.translate(0,-238*drift);
+    } else if (f.id !== 'octopus' && drift) {
+      // Attached life folds back into the reef instead of floating away.
+      ctx.beginPath();
+      ctx.rect(-260,-355,520,369);
+      ctx.clip();
+      ctx.translate(0, 169*abs(drift));
+    }
     ctx.drawImage(tile,-260,-355,520,420);
     ctx.restore();
   }
