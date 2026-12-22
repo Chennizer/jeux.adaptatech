@@ -1,16 +1,19 @@
 import {
-  ENDS, BALLS, MAX_ANGLE, MIN_POWER, STEP, aimAt, clamp, distance,
+  ENDS, BALLS, STEP, distance,
   newEnd, release, step, measure, nextTeam, computerAim
 } from './match.js';
+import { isScanning, newShot, press, place, sweep } from './controls.js';
 import { translate } from './copy.js';
 
 const $ = id => document.getElementById(id);
-const controls = $('controls').querySelectorAll('button, input');
+const modes = Array.from(document.querySelectorAll('[data-mode]'));
+const menu = $('menu');
+const action = $('launch');
 const settings = $('settings');
 const summary = $('summary');
 const canvas = $('court');
 const config = {
-  language: 'fr', opponent: 'cpu', input: 'touch', dwell: 1.2, sweep: 5,
+  language: 'fr', opponent: 'cpu', mode: 'full', dwell: 0, sweep: 5,
   reduced: matchMedia('(prefers-reduced-motion: reduce)').matches
 };
 try {
@@ -19,11 +22,11 @@ try {
 } catch { /* Private browsing can disable storage. */ }
 const t = key => translate(config.language, key);
 const state = {
-  top: false, follow: 0, launch: 0, ready: true, aim: { angle: 0, power: 52 }, end: newEnd(1)
+  top: false, follow: 0, launch: 0, ready: false, aim: null, end: newEnd(1)
 };
 let view;
 let scores = { red: 0, blue: 0 };
-let phase, elapsed, shot, scan, sweepTime, accumulator, pendingTeam;
+let phase, elapsed, shot, accumulator, pendingTeam;
 let previousTime, frame, needsPaint;
 let sound = true, audio;
 let dragging = false;
@@ -60,19 +63,25 @@ function translateUI() {
   document.documentElement.lang = config.language;
   document.querySelectorAll('[data-text]').forEach(el => el.textContent = t(el.dataset.text));
   document.querySelectorAll('[data-label]').forEach(el => label(el, t(el.dataset.label)));
-  $('access').querySelector('use').setAttribute('href', '#' + config.input);
-  $('access').querySelector('span').textContent = t(config.input);
-  $('view').querySelector('span').textContent = t(state.top ? 'ramp' : 'top');
+  $('language-toggle').textContent = config.language === 'ja' ? '日本語' : config.language.toUpperCase();
+  for (const button of modes) {
+    const hint = t(button.dataset.mode + 'Help');
+    button.title = hint;
+    button.setAttribute('aria-description', hint);
+  }
   label($('view'), t(state.top ? 'ramp' : 'top'));
 }
 
 function scoreboard() {
   const end = state.end;
-  $('round').textContent = end.number + ' / ' + ENDS;
+  $('round').textContent = end.number + '/' + ENDS;
+  $('round').setAttribute('aria-label', t('end') + ' ' + $('round').textContent);
   $('blue-icon').setAttribute('href', config.opponent === 'cpu' ? '#bot' : '#person');
   for (const team of ['red', 'blue']) {
-    $(team + '-name').textContent = player(team);
-    $(team + '-score').textContent = scores[team];
+    const score = $(team + '-score');
+    score.textContent = scores[team];
+    score.parentElement.classList.toggle('active', end.turn === team);
+    score.parentElement.setAttribute('aria-label', player(team) + ' ' + scores[team]);
     const balls = $(team + '-left');
     balls.replaceChildren();
     balls.setAttribute('role', 'img');
@@ -85,40 +94,32 @@ function scoreboard() {
   }
 }
 
-function refreshAim() {
-  const { angle, power } = state.aim;
-  $('angle').value = angle;
-  $('power').value = power;
-  $('direction').textContent = Number(angle.toFixed(1)) + '°';
-  $('strength').textContent = Math.round(power) + '%';
-  $('power').style.setProperty('--fill', (power - MIN_POWER) / (100 - MIN_POWER) * 100 + '%');
-}
-
 function updateStatus() {
-  const { end } = state;
-  let message = t('rolling');
-  if (phase === 'ready') {
-    message = t(config.opponent === 'cpu' ? 'turn' : end.turn + 'Turn');
-    if (scan) message = t(scan === 'angle' ? 'chooseAim' : 'choosePower');
-    else if (end.left.red + end.left.blue === 2 * BALLS) message += ' · ' + t('hint');
-  } else if (phase === 'cpu') message = t('thinking');
-  else if (phase === 'settled' || phase === 'return') {
-    message = end.balls.includes(shot)
-      ? player(end.turn) + ' · ' + Math.round(distance(shot, end.jack) * 100) + ' cm'
-      : t('out');
-  }
-  if (phase === 'ready' && !scan) {
+  const { end, aim, ready } = state;
+  const stage = aim.stage === 'aim' && config.mode === 'single' ? 'throw' : aim.stage;
+  const feedback = $('feedback');
+  const settled = phase === 'settled' || phase === 'return';
+  $('meter').hidden = !ready || aim.stage !== 'power';
+  action.hidden = !ready;
+  action.disabled = !ready || stage === 'place';
+  feedback.hidden = !settled;
+  let message = t(phase === 'cpu' ? 'thinking' : 'rolling');
+  if (ready) {
+    const icons = { aim: 'crosshair', power: 'bolt', throw: 'launch-icon', place: 'pointer' };
+    action.querySelector('use').setAttribute('href', '#' + icons[stage]);
+    action.querySelector('span').textContent = t(stage);
+    action.querySelector('kbd').hidden = stage === 'place';
+    message = player(end.turn) + '. ' + t(stage);
     const { nearest } = measure(end);
     const distances = ['red', 'blue'].filter(team => Number.isFinite(nearest[team]))
       .map(team => player(team) + ' ' + Math.round(nearest[team] * 100) + ' cm');
-    $('announcement').textContent = distances.length ? t('distance') + ' ' + distances.join(', ') : '';
+    if (distances.length) message += '. ' + t('distance') + ' ' + distances.join(', ');
+  } else if (settled) {
+    message = end.balls.includes(shot) ? Math.round(distance(shot, end.jack) * 100) + ' cm' : t('out');
+    feedback.textContent = message;
   }
-  $('status').classList.toggle('blue', end.turn === 'blue');
-  $('status').querySelector('span').textContent = message;
-  const action = scan === 'angle' ? 'lock' : !scan && config.input === 'switch' ? 'scan' : 'throw';
-  $('launch').querySelector('span').textContent = t(action);
-  for (const el of controls) el.disabled = !state.ready || (scan && el !== $('launch'));
-  for (const part of ['angle', 'power']) $(part + '-control').classList.toggle('scanning', scan === part);
+  $('announcement').textContent = message;
+  canvas.classList.toggle('selecting', ready && config.mode === 'assisted');
 }
 
 function enter(next) {
@@ -129,15 +130,13 @@ function enter(next) {
   resetDwell();
   updateStatus();
   scoreboard();
-  refreshAim();
   render();
 }
 
 function startTurn() {
   state.launch = 0;
   state.follow = 0;
-  scan = null;
-  state.aim = isCpu() ? computerAim(state.end) : { angle: 0, power: 52 };
+  state.aim = isCpu() ? computerAim(state.end) : newShot(config.mode, state.end.jack);
   enter(isCpu() ? 'cpu' : 'ready');
 }
 
@@ -148,7 +147,6 @@ function startEnd(number) {
 }
 
 function launch() {
-  scan = null;
   tone(190, 0.21, 0.08, 0.38);
   enter('ramp');
 }
@@ -165,9 +163,6 @@ function finishEnd() {
   if (tally.red < tally.blue) winner = cpu ? 'lose' : 'blueWins';
   $('winner').textContent = t(winner);
   $('end-score').textContent = player('red') + ' ' + tally.red + ' – ' + tally.blue + ' ' + player('blue');
-  $('result').textContent = final
-    ? t('end') + ' ' + ENDS + ' · ' + result.red + ' – ' + result.blue
-    : t('scores') + ' · ' + scores.red + ' – ' + scores.blue;
   $('next').textContent = t(final ? 'start' : 'next');
   enter('summary');
   summary.showModal();
@@ -181,14 +176,20 @@ $('next').onclick = () => {
   startEnd(state.end.number % ENDS + 1);
 };
 summary.oncancel = event => event.preventDefault();
+$('back').onclick = () => {
+  summary.close();
+  phase = null;
+  showMenu();
+};
 
 function switchPress() {
-  if (!state.ready) return;
-  if (scan === 'power') return launch();
-  scan = scan ? 'power' : 'angle';
-  sweepTime = 0;
+  if (!menu.hidden || !state.ready || settings.open || summary.open || action.disabled) return;
+  press(state.aim);
+  if (state.aim.stage === 'launch') return launch();
+  elapsed = 0;
+  previousTime = undefined;
   resetDwell();
-  tone(scan === 'power' ? 520 : 360, 0.13);
+  tone(state.aim.stage === 'power' ? 360 : 520, 0.13);
   updateStatus();
   render();
 }
@@ -196,16 +197,15 @@ function switchPress() {
 function animate(dt) {
   elapsed += dt;
   switch (phase) {
-    case 'ready': {
-      if (!scan) return;
-      sweepTime += dt / config.sweep;
-      const triangle = 1 - Math.abs(1 - (sweepTime + (scan === 'angle' ? 0.5 : 0)) % 2);
-      state.aim[scan] = scan === 'angle'
-        ? MAX_ANGLE * (2 * triangle - 1)
-        : MIN_POWER + (100 - MIN_POWER) * triangle;
-      refreshAim();
+    case 'ready':
+      if (isScanning(state.aim)) {
+        sweep(state.aim, elapsed, config.sweep);
+        if (state.aim.stage === 'power') {
+          $('meter').firstElementChild.style.width = state.aim.power + '%';
+        }
+        needsPaint = true;
+      }
       break;
-    }
     case 'cpu':
       if (elapsed >= 1.35) launch();
       break;
@@ -257,88 +257,101 @@ function render() {
 function tick(now) {
   const dt = previousTime ? Math.min(0.2, (now - previousTime) / 1000) : 0;
   previousTime = now;
-  if (!settings.open && !summary.open) {
-    if (scan || ['ramp', 'rolling', 'return'].includes(phase)) needsPaint = true;
+  if (menu.hidden && !summary.open) {
+    if (['ramp', 'rolling', 'return'].includes(phase)) needsPaint = true;
     animate(dt);
   }
-  if (needsPaint) view.draw(state);
+  if (needsPaint) {
+    if (menu.hidden) view.draw(state);
+    else view.drawMenu();
+  }
   needsPaint = false;
   frame = null;
-  if (!settings.open && !summary.open && !document.hidden && (!state.ready || scan)) {
+  if (menu.hidden && !summary.open && !document.hidden && (!state.ready || isScanning(state.aim))) {
     frame = requestAnimationFrame(tick);
   } else previousTime = undefined;
 }
 
-function adjust(id, amount) {
-  if (!state.ready || scan) return;
-  const range = $(id);
-  state.aim[id] = clamp(state.aim[id] + amount, +range.min, +range.max);
-  refreshAim();
+function setMenu(open) {
+  resetDwell();
+  previousTime = undefined;
+  dragging = false;
+  menu.hidden = !open;
+  $('hud').hidden = open;
+  $('game').classList.toggle('menu-open', open);
+  $('game').focus();
+  view.resize();
   render();
 }
-for (const id of ['angle', 'power']) {
-  $(id).oninput = () => {
-    state.aim[id] = +$(id).value;
-    refreshAim();
-    render();
-  };
-  $(id + '-control').querySelectorAll('button').forEach(button => {
-    button.onclick = () => adjust(id, +button.dataset.step);
-  });
+
+function showMenu() {
+  $('resume').hidden = !phase;
+  setMenu(true);
 }
-$('launch').onclick = () => {
-  if (!view || !state.ready) return;
-  if (scan || config.input === 'switch') switchPress();
-  else launch();
-};
+
+function resume() {
+  if (!phase) return;
+  setMenu(false);
+  scoreboard();
+  updateStatus();
+}
+
+for (const button of modes) {
+  button.onclick = () => {
+    config.mode = button.dataset.mode;
+    setMenu(false);
+    startEnd(1);
+  };
+}
+$('home').onclick = showMenu;
+$('resume').onclick = resume;
+action.onclick = switchPress;
+
 function aim(point) {
-  if (!point || !state.ready || scan) return;
-  state.aim = aimAt(point.x, point.z);
-  refreshAim();
+  if (!point || !state.ready || config.mode !== 'assisted') return;
+  place(state.aim, point);
+  updateStatus();
   render();
 }
 canvas.onpointerdown = event => {
-  if (event.button !== 0 || !state.ready || scan || !view) return;
+  if (!menu.hidden || event.button !== 0 || !state.ready || config.mode !== 'assisted') return;
   dragging = true;
   canvas.setPointerCapture(event.pointerId);
-  aim(view.aimPoint(event.clientX, event.clientY));
+  aim(view.aimPoint(event.clientX, event.clientY, state.top));
 };
 canvas.onlostpointercapture = () => dragging = false;
 canvas.onpointermove = event => {
-  if (dragging) aim(view.aimPoint(event.clientX, event.clientY));
+  if (dragging) aim(view.aimPoint(event.clientX, event.clientY, state.top));
 };
 
 document.addEventListener('keydown', event => {
   if (!view || settings.open) return;
   const activation = event.key === ' ' || event.key === 'Enter' || event.code === 'Space';
-  if (summary.open) {
-    if (activation && event.repeat) event.preventDefault();
+  if (activation && event.repeat) return event.preventDefault();
+  if (summary.open) return;
+  if (event.key === 'Escape') {
+    if (menu.hidden) showMenu();
+    else resume();
     return;
   }
-  if (event.key === 'Escape' && scan) {
-    scan = null;
-    updateStatus();
+  if (!menu.hidden && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+    event.preventDefault();
+    const current = modes.indexOf(document.activeElement);
+    const delta = event.key === 'ArrowDown' ? 1 : -1;
+    modes[current < 0 ? 0 : (current + delta + modes.length) % modes.length].focus();
     return;
   }
-  if (activation) {
-    if (event.repeat) return event.preventDefault();
-    // Honour keyboard navigation to toolbar buttons. Switches can always
-    // activate the game after a mouse or touch interaction.
-    if (event.target.matches('button:focus-visible')) return;
-    event.preventDefault();
-    switchPress();
-  } else if (event.key.startsWith('Arrow') && event.target.type !== 'range') {
-    event.preventDefault();
-    if (event.key === 'ArrowLeft') adjust('angle', -0.5);
-    if (event.key === 'ArrowRight') adjust('angle', 0.5);
-    if (event.key === 'ArrowDown') adjust('power', -1);
-    if (event.key === 'ArrowUp') adjust('power', 1);
-  }
+  if (!activation || event.target.closest('button')) return;
+  event.preventDefault();
+  if (!menu.hidden) {
+    if (phase) resume();
+    else modes[0].click();
+  } else switchPress();
 });
 
 $('view').onclick = () => {
   state.top = !state.top;
-  translateUI();
+  label($('view'), t(state.top ? 'ramp' : 'top'));
   render();
 };
 $('sound').onclick = () => {
@@ -356,50 +369,32 @@ $('fullscreen').onclick = async () => {
   } catch { $('fullscreen').hidden = true; }
 };
 
-function showTiming() {
-  const input = $('input').value;
-  $('timing').hidden = input === 'touch';
-  $('instructions').textContent = t(input === 'touch' ? 'manualHelp' : input + 'Help');
-  if (input === 'touch') return;
-  const type = input === 'switch' ? 'sweep' : 'dwell';
-  $('timing').querySelector('span').textContent = t(type);
-  const choices = type === 'sweep' ? [3, 5, 8, 12, 18] : [0.5, 0.8, 1.2, 1.5, 2, 3, 5];
-  $('speed').replaceChildren(...choices.map(s => new Option(s + ' s', s)));
-  $('speed').value = config[type];
-}
-
-function showSettings() {
+$('language-toggle').onclick = () => {
+  const languages = ['fr', 'en', 'ja'];
+  config.language = languages[(languages.indexOf(config.language) + 1) % languages.length];
+  translateUI();
+};
+$('options').onclick = () => {
   resetDwell();
-  for (const id of ['opponent', 'input', 'language']) $(id).value = config[id];
+  for (const id of ['opponent', 'language', 'dwell']) $(id).value = config[id];
   $('reduce').checked = config.reduced;
-  $('apply').textContent = t('apply');
-  showTiming();
+  $('speed').value = config.sweep;
   settings.showModal();
-}
-
-function applySettings(restart) {
-  const newMode = $('opponent').value !== config.opponent;
-  scan = null;
-  for (const id of ['opponent', 'input', 'language']) config[id] = $(id).value;
-  if (config.input !== 'touch') config[config.input === 'switch' ? 'sweep' : 'dwell'] = +$('speed').value;
+};
+$('close-settings').onclick = () => settings.close();
+$('setup').onsubmit = event => {
+  event.preventDefault();
+  if (config.opponent !== $('opponent').value) {
+    phase = null;
+    $('resume').hidden = true;
+  }
+  config.opponent = $('opponent').value;
+  config.language = $('language').value;
+  config.dwell = +$('dwell').value;
+  config.sweep = +$('speed').value;
   config.reduced = $('reduce').checked;
   translateUI();
   settings.close();
-  if (newMode || restart) startEnd(1);
-  else { scoreboard(); updateStatus(); }
-}
-$('access').onclick = $('options').onclick = showSettings;
-$('close-settings').onclick = () => settings.close();
-$('input').onchange = showTiming;
-$('opponent').onchange = () => {
-  $('apply').textContent = t($('opponent').value === config.opponent ? 'apply' : 'start');
-};
-$('setup').onsubmit = event => { event.preventDefault(); applySettings(false); };
-$('restart').onclick = () => applySettings(true);
-settings.onclose = () => {
-  $('game').focus();
-  previousTime = undefined;
-  render();
 };
 
 // A tracker emulating a mouse can select either a stable court point or
@@ -417,7 +412,7 @@ function resetDwell() {
   dwelling = null;
 }
 document.addEventListener('pointermove', event => {
-  if (!view || config.input !== 'gaze' || event.pointerType === 'touch' || dragging || settings.open) return;
+  if (!view || !config.dwell || event.pointerType === 'touch' || dragging || settings.open) return;
   const element = event.target.closest('button,canvas');
   if (lastSelection && element === lastSelection) return;
   lastSelection = null;
@@ -425,9 +420,10 @@ document.addEventListener('pointermove', event => {
   if (dwelling && element === dwelling.element &&
       (element !== canvas || Math.hypot(x - dwelling.x, y - dwelling.y) < 30)) return;
   resetDwell();
-  if (!element || element.disabled || element === $('fullscreen') || element === $('options') ||
-      element === $('access') || (element === canvas && (!state.ready || scan))) return;
-  const point = element === canvas && view.aimPoint(x, y);
+  if (!element || element.disabled) return;
+  if (element === canvas && (!menu.hidden || !state.ready || config.mode !== 'assisted')) return;
+  if (element !== canvas && !element.matches('[data-mode], #launch, #next, #view, #resume')) return;
+  const point = element === canvas && view.aimPoint(x, y, state.top);
   if (element === canvas && !point) return;
   const indicator = point ? cursor : element;
   if (point) {
@@ -476,7 +472,8 @@ try {
     view.resize();
     render();
   });
-  startTurn();
+  for (const button of modes) button.disabled = false;
+  showMenu();
 } catch (error) {
   console.error(error);
   $('game').hidden = true;

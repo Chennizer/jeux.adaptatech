@@ -6,28 +6,17 @@ const colors = { red: '#fa2937', blue: '#2373fb', white: '#fffef7' };
 const up = new T.Vector3(0, 1, 0);
 const lime = 0xe0ff54;
 
-// Truncate the vertices of an icosahedron to get the stitched pentagonal
-// and hexagonal panels of a leather ball, then unwrap the seams onto a map.
+// The ball has twelve stitched leather panels. Rotate the dodecahedron a
+// little so the seam paths never pass through a pole of the spherical map.
 function seams(ctx, w, h) {
-  const geometry = new T.IcosahedronGeometry(1);
-  const vertices = geometry.attributes.position;
-  const edges = new Map();
-  function edge(a, b) {
-    const key = [a, b].map(v => v.toArray().map(n => n.toFixed(3)).join(',')).sort().join('/');
-    edges.set(key, [a, b]);
-  }
-  for (let i = 0; i < vertices.count; i += 3) {
-    const tri = [0, 1, 2].map(j => new T.Vector3().fromBufferAttribute(vertices, i + j));
-    tri.forEach((a, j) => {
-      const b = tri[(j + 1) % 3], c = tri[(j + 2) % 3];
-      const start = a.clone().lerp(b, 1 / 3);
-      edge(start, b.clone().lerp(a, 1 / 3));
-      edge(start, a.clone().lerp(c, 1 / 3));
-    });
-  }
-  geometry.dispose();
+  const geometry = new T.DodecahedronGeometry(1);
+  geometry.rotateX(0.18);
+  const edges = new T.EdgesGeometry(geometry);
+  const vertices = edges.attributes.position;
   const path = new Path2D();
-  for (const [a, b] of edges.values()) {
+  for (let edge = 0; edge < vertices.count; edge += 2) {
+    const a = new T.Vector3().fromBufferAttribute(vertices, edge);
+    const b = new T.Vector3().fromBufferAttribute(vertices, edge + 1);
     for (const offset of [-1, 0, 1]) {
       let previous;
       for (let i = 0; i <= 20; i++) {
@@ -41,6 +30,8 @@ function seams(ctx, w, h) {
       }
     }
   }
+  edges.dispose();
+  geometry.dispose();
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   for (const [width, color] of [[13, '#13040815'], [8, '#19020636'], [4, '#11060a77'], [2, '#150205a0']]) {
@@ -48,7 +39,7 @@ function seams(ctx, w, h) {
     ctx.strokeStyle = color;
     ctx.stroke(path);
   }
-  ctx.strokeStyle = '#ffffff70';
+  ctx.strokeStyle = '#ffffff8f';
   ctx.setLineDash([3, 5]);
   ctx.lineWidth = 1.4;
   ctx.stroke(path);
@@ -61,7 +52,7 @@ function ballMaterial(color) {
     seams(ctx, w, h);
     grain(ctx, w, h, 24);
   });
-  return new T.MeshStandardMaterial({ map, roughness: 0.59, bumpMap: map, bumpScale: 0.00085 });
+  return new T.MeshStandardMaterial({ map, roughness: 0.51, bumpMap: map, bumpScale: 0.0017 });
 }
 
 function flat(geometry, color, opacity = 1) {
@@ -184,11 +175,53 @@ export function createView(canvas, marker) {
   const world = new T.Vector3();
   let camera = main;
 
+  // A second camera frames the same court and leather materials for the menu.
+  const closeup = new T.PerspectiveCamera(39, 1, 0.02, 50);
+  const display = new T.Group();
+  display.position.set(-0.45, 0, -2.67);
+  display.rotation.y = 0.3;
+  display.add(closeup);
+  scene.add(display);
+  function displayBall(team, x, z, scale, spin) {
+    const mesh = new T.Mesh(sphere, materials[team]);
+    mesh.position.set(x, RADIUS * scale, z);
+    mesh.rotation.set(0.3, spin, 0.6);
+    mesh.scale.setScalar(scale);
+    const base = shade.clone();
+    base.position.set(x + 0.012, 0.001, z);
+    base.scale.setScalar(0.8 * scale);
+    const cast = shade.clone();
+    cast.material = shade.material.clone();
+    cast.material.opacity = 0.48;
+    cast.position.set(x + scale * 0.085, 0.0005, z - 0.014);
+    cast.scale.set(scale * 1.54, scale * 0.94, scale);
+    display.add(mesh, cast, base);
+  }
+  displayBall('blue', 0.121, -0.157, 1, 0.3);
+  displayBall('red', -0.12, 0, 1, -0.48);
+  displayBall('white', 0.075, 0.102, 0.62, 1.85);
+
+  function drawMenu() {
+    pivot.visible = halo.visible = pool.visible = sign.visible = false;
+    updateGuide(false);
+    syncBalls([]);
+    display.visible = true;
+    renderer.render(scene, closeup);
+  }
+
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio, Math.sqrt(2600000 / (w * h))));
     renderer.setSize(w, h, false);
     const ratio = w / h;
+    if (canvas.closest('.menu-open')) {
+      const offset = Math.max(0, 0.79 / ratio - 0.72);
+      closeup.position.set(0, 0.286 + offset * 0.14, 0.79 + offset);
+      closeup.rotation.x = -0.156;
+      closeup.aspect = ratio;
+      closeup.updateProjectionMatrix();
+      return;
+    }
     main.aspect = ratio;
     // Reserve the actual HUD height at each end of the overhead court.
     const upper = document.querySelector('.scoreboard').getBoundingClientRect().bottom + 12;
@@ -196,7 +229,9 @@ export function createView(canvas, marker) {
     const pixels = Math.max(1, lower - upper);
     const depth = Math.max(5.38 * h / pixels, 3.45 / ratio);
     overhead.position.z = -5 + (h - lower - upper) * depth / h;
-    main.fov = 46 + Math.max(0, 0.61 - pixels / h) * 70;
+    // Keep the ends of the sweep visible on a portrait display.
+    const portraitFov = T.MathUtils.radToDeg(2 * Math.atan(0.41 / ratio));
+    main.fov = Math.max(portraitFov, 46 + Math.max(0, 0.61 - pixels / h) * 70);
     main.setViewOffset(w, h, 0, (h - lower - upper) * 0.10, w, h);
     sign.visible = h >= 700 && w > 720 && ratio >= 1;
     main.updateProjectionMatrix();
@@ -205,13 +240,14 @@ export function createView(canvas, marker) {
     overhead.top = depth;
     overhead.bottom = -depth;
     overhead.updateProjectionMatrix();
+    overhead.updateMatrixWorld();
   }
   resize();
 
-  function aimPoint(x, y) {
+  function aimPoint(x, y, top) {
     const rect = canvas.getBoundingClientRect();
     pointer.set(2 * (x - rect.left) / rect.width - 1, 1 - 2 * (y - rect.top) / rect.height);
-    ray.setFromCamera(pointer, camera);
+    ray.setFromCamera(pointer, top ? overhead : main);
     // A tap on a visible ball should aim at its centre, not at the more
     // distant patch of floor behind it along the same camera ray.
     for (const [b, { mesh }] of objects) {
@@ -248,10 +284,12 @@ export function createView(canvas, marker) {
   }
 
   function draw({ end, aim, top, ready, launch, follow }) {
+    display.visible = false;
+    halo.visible = pool.visible = true;
     camera = top ? overhead : main;
     const narrow = Math.max(0, 1 - main.aspect);
-    main.position.set(0, 1.19 + follow * 3.1 + narrow * 1.7, 2.8 + narrow * 1.6 - follow * 0.6);
-    main.rotation.x = -0.264 - 0.31 * follow - narrow * 0.29;
+    main.position.set(0, 1.19 + follow * 3.1 + narrow * 2.4, 2.8 - follow * 0.6);
+    main.rotation.x = -0.264 - 0.31 * follow - narrow * 0.58;
     main.updateMatrixWorld();
     syncBalls(end.balls);
     pivot.rotation.y = -aim.angle * Math.PI / 180;
@@ -261,7 +299,7 @@ export function createView(canvas, marker) {
     ball.position.set(0, RADIUS + height * (1 - launch), -RAMP * launch);
     ball.rotation.x = 0.48 - launch * Math.hypot(RAMP, height) / RADIUS;
     contact.position.z = -launch * Math.hypot(RAMP, height);
-    updateGuide(ready, aim);
+    updateGuide(ready && aim.stage !== 'place', aim);
     const jack = end.jack;
     halo.position.set(jack.x, 0.013, -jack.z);
     pool.position.set(jack.x, 0.011, -jack.z);
@@ -272,5 +310,5 @@ export function createView(canvas, marker) {
     marker.style.top = (1 - world.y) * 50 + '%';
   }
 
-  return { resize, draw, aimPoint };
+  return { resize, draw, drawMenu, aimPoint };
 }

@@ -1,8 +1,9 @@
 // Run with node --test arcade/boccia-3d/match.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { newShot, isScanning, sweep, place, press } from './controls.js';
 import {
-  BALLS, ENDS, RADIUS, aimAt, distance, measure, newEnd, nextTeam, release, step, target
+  BALLS, ENDS, MAX_ANGLE, MIN_POWER, RADIUS, aimAt, distance, measure, newEnd, nextTeam, release, step, target
 } from './match.js';
 
 function roll(end, aim) {
@@ -80,4 +81,64 @@ test('equally close sides both score, and the opening side alternates', () => {
     assert.equal(measure(end).red, 1);
     assert.equal(measure(end).blue, 1);
   }
+});
+
+test('full control scans immediately, locks angle, locks power and waits for a third press', () => {
+  const aim = newShot('full', newEnd(1).jack);
+  assert.equal(aim.angle, -MAX_ANGLE);
+  assert.ok(isScanning(aim));
+  sweep(aim, 5, 5);
+  assert.equal(aim.angle, MAX_ANGLE);
+  sweep(aim, 6.25, 5);
+  assert.equal(aim.angle, MAX_ANGLE / 2);
+  press(aim);
+  assert.equal(aim.stage, 'power');
+  assert.equal(aim.power, MIN_POWER);
+  sweep(aim, 2, 5);
+  assert.equal(aim.angle, MAX_ANGLE / 2);
+  assert.equal(aim.power, 49);
+  press(aim);
+  assert.equal(aim.stage, 'throw');
+  assert.ok(!isScanning(aim));
+  const frozen = { ...aim };
+  sweep(aim, 17, 5);
+  assert.deepEqual(aim, frozen);
+  press(aim);
+  assert.equal(aim.stage, 'launch');
+});
+
+test('one press sweeps at half speed and releases immediately with bounded power variation', t => {
+  const end = newEnd(1);
+  const random = t.mock.method(Math, 'random', () => 0.25);
+  const nominal = aimAt(end.jack.x, end.jack.z).power;
+  for (const offset of [-2.5, 2.5]) {
+    const aim = newShot('single', end.jack);
+    sweep(aim, 5, 5);
+    assert.equal(aim.angle, 0);
+    press(aim);
+    assert.equal(aim.stage, 'launch');
+    assert.equal(aim.power, nominal + offset);
+    assert.equal(aim.angle, 0);
+    random.mock.mockImplementation(() => 0.75);
+  }
+});
+
+test('a helper can replace a target without throwing, and the next turn needs a new target', () => {
+  const end = newEnd(1);
+  const aim = newShot('assisted', end.jack);
+  place(aim, null);
+  place(aim, { x: 4, z: 8 });
+  press(aim);
+  assert.equal(aim.stage, 'place');
+  place(aim, { x: 0, z: 5 });
+  assert.equal(aim.stage, 'throw');
+  const point = { x: -2.4, z: 1.8 };
+  place(aim, point);
+  sweep(aim, 8, 5);
+  assert.equal(aim.stage, 'throw');
+  assert.ok(distance(point, target(aim)) < 0.001);
+  press(aim);
+  assert.equal(aim.stage, 'launch');
+  assert.ok(distance(point, roll(end, aim)) < 0.001);
+  assert.equal(newShot('assisted', end.jack).stage, 'place');
 });
