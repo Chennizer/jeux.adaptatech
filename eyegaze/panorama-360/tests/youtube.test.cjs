@@ -1,0 +1,149 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
+const vm = require('node:vm');
+
+function viewer() {
+  const player = {
+    heading: 3,
+    pitch: 0,
+    getSphericalProperties() { return {yaw: this.heading, pitch: this.pitch}; },
+    setSphericalProperties(props) {
+      assert.equal(props.enableOrientationSensor, false);
+      this.heading = props.yaw ?? this.heading;
+      this.pitch = props.pitch ?? this.pitch;
+    },
+    playVideo() { this.status = 1; this.events.onStateChange({data: 1}); },
+    pauseVideo() { this.status = 2; this.events.onStateChange({data: 2}); },
+    destroy() { this.destroyed = true; }
+  };
+  const timers = new Set();
+  const app = vm.createContext({
+    URL,
+    location: {origin: 'https://example.com'},
+    document: {createElement: () => ({})},
+    setTimeout(fn) { timers.add(fn); return fn; },
+    clearTimeout(fn) { timers.delete(fn); },
+    YT: {
+      PlayerState: {PLAYING: 1, PAUSED: 2, ENDED: 0},
+      Player: function(element, options) {
+        player.events = options.events;
+        player.vars = options.playerVars;
+        return player;
+      }
+    }
+  });
+  vm.runInContext(readFileSync(join(__dirname, '..', 'youtube.js'), 'utf8'), app);
+  const updates = [];
+  const view = app.videoView({replaceChildren() {}}, 'sPyAQQklc1s', {
+    ready() { updates.push('ready'); },
+    state(playing) { updates.push(playing); },
+    fail(error) { updates.push(error.message); }
+  });
+  return {app, view, timers, player, updates};
+}
+
+test('keep photo and video sources separate and offer only illustrated publisher presets', () => {
+  const videoDir = join(__dirname, '..', '..', 'videos-360');
+  const videos = readFileSync(join(videoDir, 'index.html'), 'utf8');
+  const photos = readFileSync(join(__dirname, '..', 'index.html'), 'utf8');
+  assert.doesNotMatch(photos, /youtube\.js|id="play"/);
+  assert.doesNotMatch(videos, /mapillary\.js|id="photo"|<input(?![^>]*type="range")/);
+  assert.doesNotMatch(photos + videos, /type="file"|video-link|local-video\.js/);
+  const cards = [...videos.matchAll(/<button [^>]*data-id="([^"]+)"[^>]*data-place="([^"]+)"[^>]*>\s*<img src="([^"]+)"/g)];
+  assert.equal(cards.length, 6);
+  assert.equal(new Set(cards.map(card => card[1])).size, cards.length);
+  assert.deepEqual(new Set(cards.map(card => card[2])), new Set(['BBC Earth', 'National Geographic']));
+  for (const [, id, , poster] of cards) {
+    assert.match(id, /^[\w-]{11}$/);
+    assert.match(readFileSync(join(videoDir, poster), 'utf8'), /<svg/);
+  }
+});
+
+test('keep playback, keyboard and fullscreen controls on the gaze page', () => {
+  const {player} = viewer();
+  assert.equal(player.vars.controls, 0);
+  assert.equal(player.vars.disablekb, 1);
+  assert.equal(player.vars.fs, 0);
+  assert.equal(player.vars.playsinline, 1);
+});
+
+test('turn right through zero, respect a manual drag, resume and release the iframe', () => {
+  const {view, player, updates, timers} = viewer();
+  player.events.onReady();
+  assert.deepEqual(updates, [true, 'ready']);
+  view.startTurn();
+  view.turn(5);
+  assert.equal(player.heading, 358);
+  player.heading = 355;
+  view.startTurn();
+  view.turn(-10);
+  assert.equal(player.heading, 5);
+  player.pauseVideo();
+  assert.equal(updates.at(-1), false);
+  view.play();
+  assert.equal(player.status, 1);
+  view.dispose();
+  assert.equal(player.destroyed, true);
+  assert.equal(timers.size, 0);
+  player.events.onError({data: 150});
+  assert.equal(updates.at(-1), true);
+});
+
+test('allow delayed spherical metadata and stop polling when paused', () => {
+  const {player, timers, updates} = viewer();
+  player.getSphericalProperties = () => ({});
+  player.events.onReady();
+  assert.equal(timers.size, 1);
+  player.pauseVideo();
+  assert.equal(timers.size, 0);
+  player.getSphericalProperties = () => ({yaw: 0});
+  player.playVideo();
+  assert.equal(updates.at(-1), 'ready');
+});
+
+test('distinguish unsupported rotation and an embed denied by the owner', () => {
+  const {player, timers, updates} = viewer();
+  player.getSphericalProperties = () => ({});
+  player.events.onReady();
+  for (let i = 0; i < 35 && timers.size; i++) {
+    const next = timers.values().next().value;
+    timers.delete(next);
+    next();
+  }
+  assert.equal(updates.at(-1), 'not360');
+  const other = viewer();
+  other.player.events.onError({data: 150});
+  assert.equal(other.updates.at(-1), 'embed');
+});
+
+test('look up and down from the current pitch without flipping over the poles', () => {
+  const {view, player} = viewer();
+  player.events.onReady();
+  player.pitch = 30;
+  view.startTurn();
+  view.turn(0, 5);
+  assert.equal(player.pitch, 35);
+  assert.equal(player.heading, 3);
+  view.turn(0, 65);
+  assert.equal(player.pitch, 90);
+  view.turn(12);
+  assert.equal(player.pitch, 90);
+  assert.equal(player.heading, 351);
+  view.turn(0, -200);
+  assert.equal(player.pitch, -90);
+  view.turn(0, 5);
+  assert.equal(player.pitch, -85);
+});
+
+test('show Play at the end without flashing a button during buffering', () => {
+  const {view, player, updates} = viewer();
+  player.events.onReady();
+  player.events.onStateChange({data: 3});
+  assert.deepEqual(updates, [true, 'ready']);
+  player.events.onStateChange({data: 0});
+  assert.equal(updates.at(-1), false);
+  view.play();
+  assert.equal(updates.at(-1), true);
+});
