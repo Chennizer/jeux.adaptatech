@@ -1,0 +1,58 @@
+// French, English and Japanese, matching the portal's siteLanguage preference.
+const copy = {
+  menu: ['Menu', 'Menu', 'メニュー'],
+  resume: ['Reprendre', 'Resume', '再開'],
+  full: ['Contrôle complet', 'Full control', 'フル操作'],
+  single: ['Une pression', 'One press', 'ワンプッシュ'],
+  assisted: ['Assisté', 'Assisted', 'アシスト'],
+  fullHelp: ['Espace pour viser, régler la puissance, puis lancer.', 'Press Space to aim, set power, then throw.', 'スペースで方向、強さ、投球の順に決定します。'],
+  singleHelp: ['Espace pour lancer. La puissance varie automatiquement.', 'Press Space to throw. Power varies automatically.', 'スペースで投げます。強さは自動で変化します。'],
+  assistedHelp: ['Choisissez la cible à la souris, puis lancez avec la switch.', 'Pick a target with the mouse, then press the switch to throw.', 'マウスで目標を選んでから、スイッチで投げます。'],
+  court: ['Terrain de boccia', 'Boccia court', 'ボッチャコート'],
+  scores: ['Score', 'Score', 'スコア'],
+  end: ['Manche', 'End', 'エンド'],
+  you: ['Vous', 'You', 'あなた'],
+  red: ['Rouge', 'Red', '赤'],
+  blue: ['Bleu', 'Blue', '青'],
+  cpu: ['Ordi', 'CPU', 'CPU'],
+  remaining: ['Balles restantes', 'Balls left', '残りの球数'],
+  sound: ['Son', 'Sound', 'サウンド'],
+  fullscreen: ['Plein écran', 'Full screen', '全画面'],
+  settings: ['Réglages', 'Settings', '設定'],
+  space: ['Espace', 'Space', 'スペース'],
+  aim: ['Viser', 'Aim', '方向'],
+  power: ['Puissance', 'Power', '強さ'],
+  place: ['Choisir la cible', 'Pick a target', '目標を選ぶ'],
+  throw: ['Lancer', 'Throw', '投げる'],
+  top: ['Vue du haut', 'Top view', '真上から'],
+  ramp: ['Rampe', 'Ramp', 'ランプ'],
+  close: ['Fermer', 'Close', '閉じる'],
+  mode: ['Joueurs', 'Players', 'プレイヤー'],
+  solo: ['Contre l’ordinateur', 'Play the computer', 'コンピューター対戦'],
+  local: ['2 sur cet appareil', '2 on this device', 'この端末で2人'],
+  gaze: ['Fixation du regard', 'Gaze dwell', '視線の注視時間'],
+  off: ['Désactivée', 'Off', 'オフ'],
+  sweep: ['Balayage de base', 'Base sweep time', '基本の移動時間'],
+  language: ['Langue', 'Language', '言語'],
+  reduce: ['Caméra fixe', 'Fixed camera', 'カメラを固定'],
+  start: ['Rejouer', 'Play again', 'もう一度'],
+  next: ['Manche suivante', 'Next end', '次のエンド'],
+  thinking: ['L’ordinateur vise', 'Computer aiming', 'コンピューターが狙っています'],
+  rolling: ['Balle en jeu', 'Ball in play', '投球中'],
+  out: ['Hors jeu', 'Out', 'コート外'],
+  distance: ['Distance à la balle blanche', 'Distance to the jack', '白い球までの距離'],
+  draw: ['Égalité', 'Draw', '引き分け'],
+  win: ['Victoire !', 'You win!', '勝ちました！'],
+  lose: ['L’ordinateur gagne', 'Computer wins', 'コンピューターの勝ち'],
+  redWins: ['Les rouges gagnent', 'Red wins', '赤の勝ち'],
+  blueWins: ['Les bleus gagnent', 'Blue wins', '青の勝ち'],
+  noWebGL: [
+    'Impossible de charger le terrain 3D. Vérifiez que WebGL 2 est activé dans votre navigateur, puis rechargez la page.',
+    'The 3D court could not load. Check that your browser supports WebGL 2 and reload the page.',
+    '3Dコートを読み込めませんでした。ブラウザーで WebGL 2 が有効か確認し、ページを再読み込みしてください。'
+  ]
+};
+
+export function translate(language, key) {
+  return copy[key][['fr', 'en', 'ja'].indexOf(language)];
+}

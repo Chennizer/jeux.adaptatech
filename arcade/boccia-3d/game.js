@@ -1,0 +1,482 @@
+import {
+  ENDS, BALLS, STEP, distance,
+  newEnd, release, step, measure, nextTeam, computerAim
+} from './match.js';
+import { isScanning, newShot, press, place, sweep } from './controls.js';
+import { translate } from './copy.js';
+
+const $ = id => document.getElementById(id);
+const modes = Array.from(document.querySelectorAll('[data-mode]'));
+const menu = $('menu');
+const action = $('launch');
+const settings = $('settings');
+const summary = $('summary');
+const canvas = $('court');
+const config = {
+  language: 'fr', opponent: 'cpu', mode: 'full', dwell: 0, sweep: 5,
+  reduced: matchMedia('(prefers-reduced-motion: reduce)').matches
+};
+try {
+  const saved = localStorage.getItem('siteLanguage');
+  if (['fr', 'en', 'ja'].includes(saved)) config.language = saved;
+} catch { /* Private browsing can disable storage. */ }
+const t = key => translate(config.language, key);
+const state = {
+  top: false, follow: 0, launch: 0, ready: false, aim: null, end: newEnd(1)
+};
+let view;
+let scores = { red: 0, blue: 0 };
+let phase, elapsed, shot, accumulator, pendingTeam;
+let previousTime, frame, needsPaint;
+let sound = true, audio;
+let dragging = false;
+const isCpu = () => config.opponent === 'cpu' && state.end.turn === 'blue';
+const player = team => t(config.opponent === 'cpu' ? (team === 'red' ? 'you' : 'cpu') : team);
+
+function unlockAudio() {
+  if (!sound || !window.AudioContext) return;
+  audio ??= new AudioContext();
+  if (audio.state === 'suspended') audio.resume();
+}
+function tone(frequency, duration, volume = 0.08, drop = 0.85) {
+  if (!sound || audio?.state !== 'running') return;
+  const osc = audio.createOscillator();
+  const gain = audio.createGain();
+  const now = audio.currentTime;
+  osc.frequency.setValueAtTime(frequency, now);
+  osc.frequency.exponentialRampToValueAtTime(frequency * drop, now + duration);
+  gain.gain.setValueAtTime(volume, now);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+  osc.connect(gain).connect(audio.destination);
+  osc.start(now);
+  osc.stop(now + duration);
+}
+document.addEventListener('pointerdown', unlockAudio);
+document.addEventListener('keydown', unlockAudio);
+
+function label(button, text) {
+  button.title = text;
+  button.setAttribute('aria-label', text);
+}
+
+function translateUI() {
+  document.documentElement.lang = config.language;
+  document.querySelectorAll('[data-text]').forEach(el => el.textContent = t(el.dataset.text));
+  document.querySelectorAll('[data-label]').forEach(el => label(el, t(el.dataset.label)));
+  $('language-toggle').textContent = config.language === 'ja' ? '日本語' : config.language.toUpperCase();
+  for (const button of modes) {
+    const hint = t(button.dataset.mode + 'Help');
+    button.title = hint;
+    button.setAttribute('aria-description', hint);
+  }
+  label($('view'), t(state.top ? 'ramp' : 'top'));
+}
+
+function scoreboard() {
+  const end = state.end;
+  $('round').textContent = end.number + '/' + ENDS;
+  $('round').setAttribute('aria-label', t('end') + ' ' + $('round').textContent);
+  $('blue-icon').setAttribute('href', config.opponent === 'cpu' ? '#bot' : '#person');
+  for (const team of ['red', 'blue']) {
+    const score = $(team + '-score');
+    score.textContent = scores[team];
+    score.parentElement.classList.toggle('active', end.turn === team);
+    score.parentElement.setAttribute('aria-label', player(team) + ' ' + scores[team]);
+    const balls = $(team + '-left');
+    balls.replaceChildren();
+    balls.setAttribute('role', 'img');
+    balls.setAttribute('aria-label', t('remaining') + ' ' + end.left[team]);
+    for (let i = 0; i < BALLS; i++) {
+      const dot = document.createElement('i');
+      dot.classList.toggle('used', i >= end.left[team]);
+      balls.append(dot);
+    }
+  }
+}
+
+function updateStatus() {
+  const { end, aim, ready } = state;
+  const stage = aim.stage === 'aim' && config.mode === 'single' ? 'throw' : aim.stage;
+  const feedback = $('feedback');
+  const settled = phase === 'settled' || phase === 'return';
+  $('meter').hidden = !ready || aim.stage !== 'power';
+  action.hidden = !ready;
+  action.disabled = !ready || stage === 'place';
+  feedback.hidden = !settled;
+  let message = t(phase === 'cpu' ? 'thinking' : 'rolling');
+  if (ready) {
+    const icons = { aim: 'crosshair', power: 'bolt', throw: 'launch-icon', place: 'pointer' };
+    action.querySelector('use').setAttribute('href', '#' + icons[stage]);
+    action.querySelector('span').textContent = t(stage);
+    action.querySelector('kbd').hidden = stage === 'place';
+    message = player(end.turn) + '. ' + t(stage);
+    const { nearest } = measure(end);
+    const distances = ['red', 'blue'].filter(team => Number.isFinite(nearest[team]))
+      .map(team => player(team) + ' ' + Math.round(nearest[team] * 100) + ' cm');
+    if (distances.length) message += '. ' + t('distance') + ' ' + distances.join(', ');
+  } else if (settled) {
+    message = end.balls.includes(shot) ? Math.round(distance(shot, end.jack) * 100) + ' cm' : t('out');
+    feedback.textContent = message;
+  }
+  $('announcement').textContent = message;
+  canvas.classList.toggle('selecting', ready && config.mode === 'assisted');
+}
+
+function enter(next) {
+  phase = next;
+  state.ready = next === 'ready';
+  elapsed = 0;
+  dragging = false;
+  resetDwell();
+  updateStatus();
+  scoreboard();
+  render();
+}
+
+function startTurn() {
+  state.launch = 0;
+  state.follow = 0;
+  state.aim = isCpu() ? computerAim(state.end) : newShot(config.mode, state.end.jack);
+  enter(isCpu() ? 'cpu' : 'ready');
+}
+
+function startEnd(number) {
+  if (number === 1) scores = { red: 0, blue: 0 };
+  state.end = newEnd(number);
+  startTurn();
+}
+
+function launch() {
+  tone(190, 0.21, 0.08, 0.38);
+  enter('ramp');
+}
+
+function finishEnd() {
+  const result = measure(state.end);
+  scores.red += result.red;
+  scores.blue += result.blue;
+  const final = state.end.number === ENDS;
+  const tally = final ? scores : result;
+  const cpu = config.opponent === 'cpu';
+  let winner = 'draw';
+  if (tally.red > tally.blue) winner = cpu ? 'win' : 'redWins';
+  if (tally.red < tally.blue) winner = cpu ? 'lose' : 'blueWins';
+  $('winner').textContent = t(winner);
+  $('end-score').textContent = player('red') + ' ' + tally.red + ' – ' + tally.blue + ' ' + player('blue');
+  $('next').textContent = t(final ? 'start' : 'next');
+  enter('summary');
+  summary.showModal();
+  tone(440, 0.45);
+  tone(659, 0.45, 0.04);
+}
+
+$('next').onclick = () => {
+  summary.close();
+  $('game').focus();
+  startEnd(state.end.number % ENDS + 1);
+};
+summary.oncancel = event => event.preventDefault();
+$('back').onclick = () => {
+  summary.close();
+  phase = null;
+  showMenu();
+};
+
+function switchPress() {
+  if (!menu.hidden || !state.ready || settings.open || summary.open || action.disabled) return;
+  press(state.aim);
+  if (state.aim.stage === 'launch') return launch();
+  elapsed = 0;
+  previousTime = undefined;
+  resetDwell();
+  tone(state.aim.stage === 'power' ? 360 : 520, 0.13);
+  updateStatus();
+  render();
+}
+
+function animate(dt) {
+  elapsed += dt;
+  switch (phase) {
+    case 'ready':
+      if (isScanning(state.aim)) {
+        sweep(state.aim, elapsed, config.sweep);
+        if (state.aim.stage === 'power') {
+          $('meter').firstElementChild.style.width = state.aim.power + '%';
+        }
+        needsPaint = true;
+      }
+      break;
+    case 'cpu':
+      if (elapsed >= 1.35) launch();
+      break;
+    case 'ramp':
+      state.launch = Math.min(1, (elapsed / 0.38) ** 2);
+      if (state.launch === 1) {
+        shot = release(state.end, state.aim);
+        accumulator = 0;
+        enter('rolling');
+      }
+      break;
+    case 'rolling': {
+      accumulator += dt;
+      if (!config.reduced) state.follow = Math.min(1, elapsed / 0.85);
+      while (accumulator >= STEP) {
+        const { impact, moving } = step(state.end);
+        accumulator -= STEP;
+        if (impact > 0.4) tone(245, 0.14, Math.min(0.17, impact * 0.04), 0.36);
+        if (!moving) {
+          pendingTeam = nextTeam(state.end);
+          enter('settled');
+          break;
+        }
+      }
+      break;
+    }
+    case 'settled':
+      if (elapsed > 1.35) {
+        if (!pendingTeam) finishEnd();
+        else enter('return');
+      }
+      break;
+    case 'return':
+      state.follow = Math.max(0, state.follow - dt / 0.48);
+      if (!state.follow) {
+        state.end.turn = pendingTeam;
+        startTurn();
+      }
+      break;
+  }
+}
+
+// Keep time through pauses between shots without redrawing an unchanged court.
+function render() {
+  needsPaint = true;
+  if (!frame && view && !document.hidden) frame = requestAnimationFrame(tick);
+}
+
+function tick(now) {
+  const dt = previousTime ? Math.min(0.2, (now - previousTime) / 1000) : 0;
+  previousTime = now;
+  if (menu.hidden && !summary.open) {
+    if (['ramp', 'rolling', 'return'].includes(phase)) needsPaint = true;
+    animate(dt);
+  }
+  if (needsPaint) {
+    if (menu.hidden) view.draw(state);
+    else view.drawMenu();
+  }
+  needsPaint = false;
+  frame = null;
+  if (menu.hidden && !summary.open && !document.hidden && (!state.ready || isScanning(state.aim))) {
+    frame = requestAnimationFrame(tick);
+  } else previousTime = undefined;
+}
+
+function setMenu(open) {
+  resetDwell();
+  previousTime = undefined;
+  dragging = false;
+  menu.hidden = !open;
+  $('hud').hidden = open;
+  $('game').classList.toggle('menu-open', open);
+  $('game').focus();
+  view.resize();
+  render();
+}
+
+function showMenu() {
+  $('resume').hidden = !phase;
+  setMenu(true);
+}
+
+function resume() {
+  if (!phase) return;
+  setMenu(false);
+  scoreboard();
+  updateStatus();
+}
+
+for (const button of modes) {
+  button.onclick = () => {
+    config.mode = button.dataset.mode;
+    setMenu(false);
+    startEnd(1);
+  };
+}
+$('home').onclick = showMenu;
+$('resume').onclick = resume;
+action.onclick = switchPress;
+
+function aim(point) {
+  if (!point || !state.ready || config.mode !== 'assisted') return;
+  place(state.aim, point);
+  updateStatus();
+  render();
+}
+canvas.onpointerdown = event => {
+  if (!menu.hidden || event.button !== 0 || !state.ready || config.mode !== 'assisted') return;
+  dragging = true;
+  canvas.setPointerCapture(event.pointerId);
+  aim(view.aimPoint(event.clientX, event.clientY, state.top));
+};
+canvas.onlostpointercapture = () => dragging = false;
+canvas.onpointermove = event => {
+  if (dragging) aim(view.aimPoint(event.clientX, event.clientY, state.top));
+};
+
+document.addEventListener('keydown', event => {
+  if (!view || settings.open) return;
+  const activation = event.key === ' ' || event.key === 'Enter' || event.code === 'Space';
+  if (activation && event.repeat) return event.preventDefault();
+  if (summary.open) return;
+  if (event.key === 'Escape') {
+    if (menu.hidden) showMenu();
+    else resume();
+    return;
+  }
+  if (!menu.hidden && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+    event.preventDefault();
+    const current = modes.indexOf(document.activeElement);
+    const delta = event.key === 'ArrowDown' ? 1 : -1;
+    modes[current < 0 ? 0 : (current + delta + modes.length) % modes.length].focus();
+    return;
+  }
+  if (!activation || event.target.closest('button')) return;
+  event.preventDefault();
+  if (!menu.hidden) {
+    if (phase) resume();
+    else modes[0].click();
+  } else switchPress();
+});
+
+$('view').onclick = () => {
+  state.top = !state.top;
+  label($('view'), t(state.top ? 'ramp' : 'top'));
+  render();
+};
+$('sound').onclick = () => {
+  sound = !sound;
+  $('sound').setAttribute('aria-pressed', String(sound));
+  $('sound').querySelector('use').setAttribute('href', sound ? '#audio' : '#mute');
+  if (sound) { unlockAudio(); tone(440, 0.2); }
+};
+$('sound').setAttribute('aria-pressed', 'true');
+$('fullscreen').hidden = !document.fullscreenEnabled;
+$('fullscreen').onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch { $('fullscreen').hidden = true; }
+};
+
+$('language-toggle').onclick = () => {
+  const languages = ['fr', 'en', 'ja'];
+  config.language = languages[(languages.indexOf(config.language) + 1) % languages.length];
+  translateUI();
+};
+$('options').onclick = () => {
+  resetDwell();
+  for (const id of ['opponent', 'language', 'dwell']) $(id).value = config[id];
+  $('reduce').checked = config.reduced;
+  $('speed').value = config.sweep;
+  settings.showModal();
+};
+$('close-settings').onclick = () => settings.close();
+$('setup').onsubmit = event => {
+  event.preventDefault();
+  if (config.opponent !== $('opponent').value) {
+    phase = null;
+    $('resume').hidden = true;
+  }
+  config.opponent = $('opponent').value;
+  config.language = $('language').value;
+  config.dwell = +$('dwell').value;
+  config.sweep = +$('speed').value;
+  config.reduced = $('reduce').checked;
+  translateUI();
+  settings.close();
+};
+
+// A tracker emulating a mouse can select either a stable court point or
+// one of the large buttons. Re-arm only after leaving the selected target.
+const cursor = document.createElement('div');
+cursor.id = 'gaze-progress';
+cursor.hidden = true;
+$('game').append(cursor);
+let dwelling, lastSelection;
+function resetDwell() {
+  if (!dwelling) return;
+  cancelAnimationFrame(dwelling.frame);
+  dwelling.element.classList.remove('dwell');
+  cursor.hidden = true;
+  dwelling = null;
+}
+document.addEventListener('pointermove', event => {
+  if (!view || !config.dwell || event.pointerType === 'touch' || dragging || settings.open) return;
+  const element = event.target.closest('button,canvas');
+  if (lastSelection && element === lastSelection) return;
+  lastSelection = null;
+  const { clientX: x, clientY: y } = event;
+  if (dwelling && element === dwelling.element &&
+      (element !== canvas || Math.hypot(x - dwelling.x, y - dwelling.y) < 30)) return;
+  resetDwell();
+  if (!element || element.disabled) return;
+  if (element === canvas && (!menu.hidden || !state.ready || config.mode !== 'assisted')) return;
+  if (element !== canvas && !element.matches('[data-mode], #launch, #next, #view, #resume')) return;
+  const point = element === canvas && view.aimPoint(x, y, state.top);
+  if (element === canvas && !point) return;
+  const indicator = point ? cursor : element;
+  if (point) {
+    cursor.style.left = x + 'px';
+    cursor.style.top = y + 'px';
+    cursor.hidden = false;
+  } else element.classList.add('dwell');
+  dwelling = { element, x, y };
+  const start = performance.now();
+  function advance(now) {
+    const progress = (now - start) / (config.dwell * 1000);
+    indicator.style.setProperty('--progress', Math.max(0, progress * 100) + '%');
+    if (progress < 1) dwelling.frame = requestAnimationFrame(advance);
+    else {
+      cursor.hidden = true;
+      element.classList.remove('dwell');
+      if (point) aim(point);
+      else {
+        lastSelection = element;
+        element.click();
+      }
+    }
+  }
+  dwelling.frame = requestAnimationFrame(advance);
+});
+document.addEventListener('pointerdown', resetDwell);
+document.addEventListener('click', event => {
+  // Return a hardware switch to the game after pointer use of a toolbar button.
+  if (event.detail && !settings.open && !summary.open && event.target.closest('button')) $('game').focus();
+});
+document.addEventListener('pointercancel', resetDwell);
+document.documentElement.addEventListener('pointerleave', resetDwell);
+window.addEventListener('blur', resetDwell);
+document.addEventListener('visibilitychange', () => {
+  resetDwell();
+  previousTime = undefined;
+  render();
+});
+
+translateUI();
+try {
+  const { createView } = await import('./scene.js');
+  view = createView(canvas, $('marker'));
+  window.addEventListener('resize', () => {
+    resetDwell();
+    view.resize();
+    render();
+  });
+  for (const button of modes) button.disabled = false;
+  showMenu();
+} catch (error) {
+  console.error(error);
+  $('game').hidden = true;
+  $('error').textContent = t('noWebGL');
+  $('error').hidden = false;
+}
