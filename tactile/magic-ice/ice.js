@@ -1,6 +1,6 @@
 import { lakeRenderer } from './lake.js';
 import { bitmap, mist, star } from './frost.js';
-import { friend, littleStar, drawWelcome } from './friends.js';
+import { friend, littleStar, drawWelcome, animals } from './friends.js';
 
 const root = document.getElementById('magic-ice');
 const find = id => root.querySelector('#'+id);
@@ -23,9 +23,9 @@ const ease=x=>x*x*(3-2*x);
 const seconds=()=>performance.now()/1000;
 
 const text={
-  en:['Magic Ice','Touch the ice to meet a friend.','Touch the ice or press Space or Enter','Sound','Reduce motion','Full screen','Activity controls','Start'],
-  fr:['Glace magique','Touche la glace pour voir un ami.','Touche la glace ou appuie sur Espace ou Entrée','Son','Réduire les mouvements','Plein écran','Commandes de l’activité','Commencer'],
-  ja:['魔法の氷','氷に触れて、友だちに会おう！','氷に触れるか、スペースキーかエンターキーを押してください','音','動きを減らす','全画面','操作メニュー','開始']
+  en:['Magic Ice','Touch the ice or press Space or Enter','Sound','Reduce motion','Full screen','Activity controls','Start'],
+  fr:['Glace magique','Touche la glace ou appuie sur Espace ou Entrée','Son','Réduire les mouvements','Plein écran','Commandes de l’activité','Commencer'],
+  ja:['魔法の氷','氷に触れるか、スペースキーかエンターキーを押してください','音','動きを減らす','全画面','操作メニュー','開始']
 };
 let language=navigator.language.slice(0,2);
 try { language=localStorage.getItem('siteLanguage')||language } catch {}
@@ -33,18 +33,14 @@ if(!Object.hasOwn(text,language))language='en';
 const labels=text[language];
 document.documentElement.lang=language;
 document.title=labels[0];
-find('activityTitle').textContent=labels[0];
-find('instruction').textContent=labels[1];
+welcome.setAttribute('aria-label',labels[0]);
 const crest=find('crest').getContext('2d');
 crest.imageSmoothingQuality='high';
 
 const fromSensoryMenu=new URLSearchParams(location.search).get('origin')==='sensoriel';
 welcome.classList.toggle('smiley-start',fromSensoryMenu);
-find('startLabel').textContent=fromSensoryMenu ? '😀' : labels[7];
-start.setAttribute('aria-label',labels[7]);
-[surface,sound,gentle,full,find('tools')].forEach((el,i)=>{
-  el.setAttribute('aria-label',labels[i+2]);
-  if(el.parentElement===find('tools'))el.title=labels[i+2];
+[surface,sound,gentle,full,find('tools'),start].forEach((el,i)=>{
+  el.setAttribute('aria-label',labels[i+1]);
 });
 function pressed(button,value){button.setAttribute('aria-pressed',String(value))}
 pressed(gentle,reduced);
@@ -152,10 +148,19 @@ function ripple(point,now,small=false) {
   waves.push({x:point.x,y:point.y,time:now,small});
   if(waves.length>10)waves.shift();
 }
+// Mirror the two rows on the welcome screen. Keyboard and assistive clicks
+// visit the same six friends in reading order without moving the target.
+const switchOrder=animals.flat();
+let nextFriend=0;
 function begin(id,point) {
   if(intro || hands.has(id))return;
   const now=seconds();
   const tone=Math.min(2,Math.floor(point.x*3));
+  let animal=animals[point.y<.5?0:1][tone];
+  if(id==='key'||id==='at'){
+    animal=switchOrder[nextFriend];
+    nextFriend=(nextFriend+1)%switchOrder.length;
+  }
   // Retire the last visitor when the next one arrives. Nearby taps restart
   // the bounce without stacking sprites on top of each other.
   blooms=blooms.filter(b=>{
@@ -163,7 +168,7 @@ function begin(id,point) {
     b.retire=Math.min(b.retire,now);
     return Math.hypot((point.x-b.x)*width,(point.y-b.y)*height)>.16*unit;
   });
-  const bloom={...point,time:now,release:Infinity,retire:Infinity,tone,tilt:0,moved:now};
+  const bloom={...point,time:now,release:Infinity,retire:Infinity,tone,animal,tilt:0,moved:now};
   blooms.push(bloom);
   if(blooms.length>24)blooms.shift();
   const stroke={nodes:[{...point,time:now,index:0}],seed:Math.random()*6.28,next:1,tone};
@@ -321,7 +326,7 @@ function drawVisitor(b,now){
   c.beginPath();
   c.ellipse(cx,cy+.8*size,.67*size*rise,.14*size,0,0,2*Math.PI);
   c.fill();
-  friend(c,b.tone,cx,cy-lift,size*rise, t,tilt,wave);
+  friend(c,b.animal,cx,cy-lift,size*rise, t,tilt,wave);
   c.restore();
 }
 
@@ -344,7 +349,7 @@ function render(){
   if(!unit)return;
   const now=seconds();
   if(intro){
-    // Warm up the shader behind the title screen so the first tap is responsive.
+    // Warm up the shader behind the welcome screen so the first tap is responsive.
     if(iceChanged){
       lake.draw([]);
       iceChanged=false;
