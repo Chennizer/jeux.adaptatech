@@ -57,66 +57,93 @@ function swimMesh(gl, canvas, atlases, flat) {
     uniform vec2 screen, bend;
     varying vec2 uv;
     varying float sheen, height;
+    // Each cross section follows the tangent to a travelling spinal wave.
+    // Only the rear of the body bends sharply. Large animals lead the stroke
+    // with their trunk, while reef fish work mostly from the tail.
+    float tangentAngle(float u, float beat, float amplitude, float root) {
+      float stroke = smoothstep(root, .96, u) * sin(beat - 4.6*u);
+      return bend.y * (u - .4) + amplitude * stroke;
+    }
     void main() {
       uv = rect.xy + grid * rect.zw;
       height = grid.y;
-      vec2 d = (grid - shape.xy) / vec2(.42, .37);
-      float thickness = shape.z * sqrt(max(0., 1. - dot(d,d)));
+      vec2 d = (grid - shape.xy) / vec2(.44, .42);
+      float thickness = shape.z * (1. - smoothstep(0., 1., dot(d,d)));
       float u = grid.x;
       float v = (grid.y - .5) * shape.w;
-      // A travelling wave grows from a quiet head to a flexible caudal fin.
-      float wave = swim.x - u * 5.1;
-      float kick = smoothstep(.34, 1., u);
-      float swing = .84 * sin(wave) * kick + .06 * sin(swim.x);
-      float mid = .18 * (u - .26) * kick;
       float yaw = swim.y;
       float roll = swim.z;
-      float z = mid * sin(wave + .48) + thickness * cos(swing);
-      float x = u - .5 - mid * .47 * swing * swing - thickness * sin(swing);
-      float y = v * cos(roll) - z * sin(roll);
-      z = z * cos(roll) + v * sin(roll);
+      float beat = swim.x + .14*sin(swim.x);
+      float swing = 0.;
+      vec3 p;
       if (bend.x < 0.) {
-        // The seahorse hangs upright. Its curled tail trails the torso and the
-        // little dorsal fin beats across the water behind its back.
-        float tail = smoothstep(.55,.87,grid.y);
+        // A seahorse balances upright with a small dorsal fin. The curled
+        // end of the tail drifts as a unit, lagging behind the torso.
+        float tail = smoothstep(.53,.83,grid.y);
         float fin = smoothstep(.72,1.,u) * (1.-smoothstep(.07,.14,abs(grid.y-.51)));
-        float flick = sin(swim.x*8. - 20.*grid.y);
-        x = u-.5 + tail*.062*sin(swim.x-.8) - .054*flick*flick*fin;
-        y = v;
-        z = thickness + tail*.12*cos(swim.x-.8) + .14*fin*flick;
-      } else if (bend.x > 0.) {
-        // Marine mammals flex the spine vertically. Project the spinal arc
-        // and its surface normals, letting the tail lag behind the peduncle.
-        float beat = swim.x - 3.7*u;
-        float tail = max(0.,u-.42);
-        float lift = (bend.x > 1. ? .32 : .36 + .18*bend.x) * tail;
-        float pitch = lift*(2.*sin(beat)-3.7*tail*cos(beat));
-        float fin = smoothstep(.61,.97,grid.y) * (1.-smoothstep(.49,.68,u));
-        float arc = bend.y * (u-.40);
-        float arcX = abs(bend.y)<.001 ? u-.4 : sin(arc)/bend.y;
-        float arcY = abs(bend.y)<.001 ? 0. : (1.-cos(arc))/bend.y;
-        float lateral = v*cos(roll) - thickness*sin(roll);
-        x = arcX - .10 - lateral*sin(arc + pitch);
-        y = arcY + lift*tail*sin(beat) + lateral*cos(arc + pitch);
-        y += .023 * fin * cos(swim.x-.7);
-        z = thickness*cos(roll) + v*sin(roll);
-        if (bend.x > 1.) {
-          // Sea lions get their thrust from broad foreflipper strokes.
-          float sweep = sin(swim.x - .4) * fin;
-          x -= .057*sweep;
-          y += .062*sweep;
-          z += .08*fin*cos(swim.x);
+        float flick = sin(swim.x*6. - 15.*grid.y);
+        p.x = u-.5 + tail*.065*sin(swim.x-.8) - .039*flick*flick*fin;
+        p.y = v;
+        p.z = thickness + tail*.09*cos(swim.x-.8) + .09*fin*flick;
+      } else {
+        bool shark = bend.x == 3.;
+        bool sealion = bend.x == 2.;
+        bool mammal = bend.x > 0. && !shark;
+        float root = mammal || shark ? .32 : .46;
+        float amplitude = mammal ? (sealion ? .19 : .45 + .095*bend.x)
+                                : (shark ? .50 : .69);
+        // Integrating unit-length tangents preserves the spine length
+        // through turns, including at the extremes of a tail beat.
+        vec2 spine = vec2(-.1, 0.);
+        float stepSize = (u - .4) / 5.;
+        for (int i = 0; i < 5; i++) {
+          float angle = tangentAngle(.4 + (float(i)+.5)*stepSize, beat, amplitude, root);
+          spine += stepSize * vec2(cos(angle), sin(angle));
         }
-        swing = pitch;
+        swing = tangentAngle(u, beat, amplitude, root);
+        float z = thickness;
+        if (mammal || shark) {
+          // Rotate the near foreflipper about the shoulder with a longer
+          // glide on recovery. Sea lions drive from here, sharks mostly trim.
+          float fin = smoothstep(.51,.77,grid.y) * (1. - smoothstep(.54,.68,u));
+          float stroke = beat - .38 - .56*smoothstep(.55,1.,grid.y);
+          float sweep = (sealion ? .155 : .068) * sin(stroke);
+          vec2 arm = vec2(u - .33, v);
+          vec2 turn = mat2(cos(sweep),sin(sweep),-sin(sweep),cos(sweep))*arm;
+          spine.x += (turn.x - arm.x) * fin;
+          v += (turn.y - arm.y) * fin;
+          z += fin * (sealion ? .048 : .024) * cos(stroke);
+        } else {
+          // A reef fish sculls with the pectoral fin, tucked against the
+          // flank on recovery. The free edge lags behind its attachment.
+          vec2 fin = (grid - shape.xy - vec2(.015,.096)) / vec2(.15,.19);
+          float paddle = (1. - smoothstep(.1, 1., dot(fin,fin)))
+                       * (.5 + .5*sin(beat + .9 - .6*fin.x));
+          z += .064*paddle;
+          spine.x -= .022*paddle;
+          v += .014*paddle;
+        }
+        if (mammal) {
+          // Mammals flex vertically. Follow the spinal normal through
+          // the dolphin's loop, carrying the flukes with the peduncle.
+          float lateral = v*cos(roll) - z*sin(roll);
+          p.xy = spine + lateral*vec2(-sin(swing),cos(swing));
+          p.z = z*cos(roll) + v*sin(roll);
+        } else {
+          // Fish flex laterally. Keep the tall tail fin in its local
+          // vertical plane as the body rolls over it.
+          p.xz = spine + z*vec2(-sin(swing),cos(swing));
+          p.yz = mat2(cos(roll),sin(roll),-sin(roll),cos(roll))*vec2(v,p.z);
+        }
       }
-      x = x * cos(yaw) + z * sin(yaw);
-      float depth = z * cos(yaw) - (u - .5) * sin(yaw);
-      vec2 p = vec2(x * pose.z, y * abs(pose.z)) * (1. + .26 * depth);
+      float depth = p.z * cos(yaw) - p.x * sin(yaw);
+      p.x = p.x * cos(yaw) + p.z * sin(yaw);
+      vec2 screenPoint = p.xy * vec2(pose.z, abs(pose.z)) * (1. + .18 * depth);
       float c = cos(pose.w), s = sin(pose.w);
-      p = mat2(c,s,-s,c) * p + pose.xy;
-      gl_Position = vec4(p / screen * vec2(2.,-2.) + vec2(-1.,1.), 0., 1.);
+      screenPoint = mat2(c,s,-s,c) * screenPoint + pose.xy;
+      gl_Position = vec4(screenPoint / screen * vec2(2.,-2.) + vec2(-1.,1.), 0., 1.);
       float ray = .5 + .5 * sin(18.*u + 9.*v + 2.8 * sin(v*7.+u*4.+swim.w));
-      sheen = pow(ray, 5.) * max(0., .73-grid.y) + depth * .3 + .14 * swing;
+      sheen = pow(ray, 4.) * max(0., .63-grid.y) + depth * .24 + .19 * swing;
     }`);
   attach(gl.FRAGMENT_SHADER, `
     precision mediump float;
@@ -173,7 +200,7 @@ function swimMesh(gl, canvas, atlases, flat) {
   }
   const textures = {};
   for (const [id, image] of Object.entries(atlases)) textures[id] = upload(image);
-  const strokes = { seahorse:-1, whale:.5, dolphin:1, sealion:2 };
+  const strokes = { seahorse:-1, whale:.5, dolphin:1, sealion:2, whaleshark:3 };
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 

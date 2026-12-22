@@ -1,16 +1,20 @@
 function drawTurtle(ctx, image, phase, active, response = 0, wave = 0, variant = 0) {
   // The atlas contains a torso and two independent front flippers. The
   // turtle is facing left at a slight angle toward the camera.
-  const arc = phase + 0.12 * Math.sin(phase);
-  const lift = 0.33 - (0.49 + 0.15 * active) * Math.cos(arc);
-  const sweep = 0.29 - (0.25 + 0.10 * active) * Math.sin(arc);
-  const pitch = 0.71 * Math.cos(arc - 0.1);
+  // A broad downstroke carries the turtle into a glide. The shoulders
+  // recover slightly out of phase and the blades feather on the way up.
+  const arc = phase + .2 * Math.sin(phase - 1);
   function forelimb(side) {
     const near = side === 1;
+    const beat = arc + .065 * side;
+    const salute = near ? wave * (.45 + .085 * Math.sin(beat)) : 0;
+    const lift = .38 - (.43 + .065 * active) * Math.cos(beat) - salute;
+    const sweep = .21 - (.19 + .05 * active) * Math.sin(beat - .22);
+    const pitch = .18 + .48 * Math.cos(beat - .6);
     // Orthographic projection of the rotated shoulder-to-tip vector.
-    const x = Math.sin(sweep + side * 0.70) * Math.cos(lift);
-    const y = Math.sin(lift) - (near ? wave * (.55 + .22 * Math.sin(phase * 2)) : 0);
-    const length = Math.min(1, Math.hypot(x, y));
+    const x = Math.sin(sweep + side * .81) * Math.cos(lift);
+    const y = Math.sin(lift);
+    const length = Math.hypot(x, y);
     const angle = Math.atan2(y, x);
     ctx.save();
     ctx.translate(near ? 613 : 421, near ? 344 : 338);
@@ -27,7 +31,8 @@ function drawTurtle(ctx, image, phase, active, response = 0, wave = 0, variant =
   forelimb(-1);
   ctx.drawImage(image, 0, 0, 1536, 504, 0, 0, 1536, 504);
   // A soft blink acknowledges the visitor at a different point on each greeting.
-  const blink = active * Math.max(0, Math.min(1, (.34 - Math.abs(response - (variant ? 1.66 : 1.06))) / .21));
+  const lidPhase = Math.abs(response - (variant ? 1.35 : .86)) * 8;
+  const blink = lidPhase < Math.PI/2 ? active * Math.cos(lidPhase) ** 2 : 0;
   if (blink > 0) {
     const lid = ctx.createLinearGradient(157, 111, 201, 164);
     lid.addColorStop(0, '#ffea9e');
@@ -58,10 +63,12 @@ function drawTurtle(ctx, image, phase, active, response = 0, wave = 0, variant =
 // Phase is one jet of the bell, in radians. All motion trails the bell by depth.
 function drawJelly(ctx, phase, active) {
   const { sin, cos, PI } = Math;
-  const squeeze = (.5 + .5 * sin(phase + .34 * sin(phase))) ** 1.35;
-  const width = 1 - .195 * squeeze;
-  const height = 1 + .1 * squeeze;
-  const rim = -53 + 4 * squeeze;
+  // Water ejected on contraction lifts the bell. Inertia carries it
+  // upward a little further while the rim begins to open again.
+  const squeeze = (.5 + .5 * sin(phase + .32 * sin(phase))) ** 1.25;
+  const width = 1 - .148 * squeeze;
+  const height = 1 + .11 * squeeze;
+  const rim = -53 - 6 * sin(phase - .42);
   const rollIn = 7 * squeeze;
   const lip = 68 - rollIn;
   ctx.save();
@@ -108,12 +115,13 @@ function drawJelly(ctx, phase, active) {
       ctx.beginPath();
       for (let n = 0; n <= 36; n++) {
         const t = n / 36;
-        const lag = phase - t * 4.9;
-        const bend = 12 * sin(lag + .7) + 10 * sin(2 * lag + seed)
-          + 3 * cos(3 * lag - 12 * t + 1.7 * seed);
+        const lag = phase - t * 3.8;
+        const bend = 14 * sin(lag + .7) + 6 * sin(2 * lag + seed)
+          + 2 * cos(2 * lag - 9 * t + 1.7 * seed);
         const x = u * ((lip - 1) * width + t * (15 * squeeze - 17 + 15 * cos(seed)))
           + t * bend + 5 * sin(t * PI) * sin(lag + seed);
-        const y = rim + (front ? 10 : -9) * v + length * t + 5 * t * cos(lag + seed);
+        const y = rim + (front ? 10 : -9) * v + length * t
+          + t * (5 * cos(lag + seed) + 7 * cos(phase - t * 1.6));
         ctx.lineTo(x, y);
       }
       const silk = gradient(ctx.createLinearGradient(0, rim - 5, 0, rim + length + 11),
@@ -140,9 +148,9 @@ function drawJelly(ctx, phase, active) {
       const t = n / segments;
       const lag = phase - 4 * t;
       const roll = i * 2.1 + 9 * PI * t - .8 * sin(lag);
-      const x = i * (13 - 2 * squeeze + 5 * sin(4 * t)) + t * (12 * sin(lag + .7)
-        + 13 * sin(2 * lag - t + i * 1.8) + 3 * sin(roll));
-      const y = rim - 20 + t * length + 7 * t * cos(lag + i);
+      const x = i * (13 - 2 * squeeze + 5 * sin(4 * t)) + t * (13 * sin(lag + .7)
+        + 7 * sin(2 * lag - t + i * 1.8) + 2 * sin(roll));
+      const y = rim - 20 + t * length + t * (5 * cos(lag + i) + 6 * cos(phase - t * 1.6));
       const spread = (rear ? 12 : 15) * (1 - t ** 1.4) * (.7 + .21 * sin(t * 20 + i));
       const frill = .24 * sin(4.1 * roll + 1.3 * t) + .2 * cos(7.1 * roll);
       left.push([x - spread * (.64 + .68 * cos(roll) + frill), y + spread * .6 * sin(roll)]);
@@ -251,7 +259,7 @@ function drawManta(ctx, phase, active = 0) {
   ctx.translate(-20, 0);
   ctx.lineJoin = 'round';
   const { sin, cos, PI } = Math;
-  const roll = .61 + .09 * sin(phase - .6);
+  const roll = .68 + .05 * sin(phase - .6);
   const c = cos(roll), s = sin(roll);
   const project = (x, y, z) => [.835 * x + .48 * (c * y - s * z), s * y + c * z];
   const ink = '#0a1b48';
@@ -282,9 +290,9 @@ function drawManta(ctx, phase, active = 0) {
     let span = 24 * side, lift = 0;
     for (let i = 0; i <= 24; i++) {
       const u = i / 24;
-      const beat = phase - 1.36 * u;
+      const beat = phase - 1.57 * u - .075 * side;
       if (i) {
-        const pitch = (.88 + active * .19) * (.22 + .89 * u) * sin(beat);
+        const pitch = (.78 + active * .12) * (.22 + .83 * u) * sin(beat);
         span += side * 5.75 * cos(pitch);
         lift += 5.75 * sin(pitch);
       }
@@ -392,7 +400,7 @@ function drawManta(ctx, phase, active = 0) {
   }
 
   // Whip tail and dorsal fin.
-  const wave = 6 * sin(phase - 1.9), tip = 8 * cos(phase - 2.7);
+  const wave = 5 * sin(phase - 1.9), tip = 10 * sin(phase - 3.2);
   fill(`M28 -4 Q64 0 103 ${wave} Q142 ${wave*2} 170 ${tip} Q142 ${wave*2+1} 103 ${wave+1.5} Q73 2 29 4Z`, ink);
   fill(`M30 -3 Q64 0 103 ${wave} Q73 1 30 0Z`, '#89ddff');
   fill('M11-6Q24-8 40-21Q34-11 40-2L16 2Z', '#284592', 1.5);

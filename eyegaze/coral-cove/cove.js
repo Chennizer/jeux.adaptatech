@@ -157,7 +157,7 @@
   // start of that visit and the natural cycle continues from there.
   function changeLight(dt) {
     const stage = moment?.f.id === 'bloom' ? 2 : cycleTime < 36 ? 0 : cycleTime < 56 ? 1 : cycleTime < 94 ? 2 : 1;
-    const rate = reducedMotion.matches ? 1 : 1 - Math.exp(-dt * .72);
+    const rate = reducedMotion.matches ? 1 : 1 - Math.exp(-dt * .46);
     night += (Number(stage === 2) - night) * rate;
     amber += (Number(stage === 1) - amber) * rate;
     if (periods[stage].getAttribute('aria-pressed') !== 'true') {
@@ -221,7 +221,7 @@
     if (encounters.includes(id)) el.classList.add('encounter');
     el.setAttribute('aria-label', labels[id]);
     animals.append(el);
-    const f = { id, el, stationary, latin, width, period, color, active:0, response:0, visits:0,
+    const f = { id, el, stationary, latin, width, period, color, active:0, engagement:0, response:0, visits:0,
       phase:id === 'turtle' ? 1.8 : width % 6 };
     animalsById[id] = f;
     life.push(f);
@@ -231,7 +231,10 @@
   const surprise = document.querySelector('#surprise');
   let groupIndex = 0;
   const lanes = [10, 7, 4].map(start => ({ start, age:start, row:0, exchange:null }));
-  const departTime = 1.35, arrivalTime = 1.1;
+  // Only the presentation runs in slow time. Gaze, touch and navigation
+  // still use real seconds, independent of the display's refresh rate.
+  const greetingRate = .56, swimRate = .51;
+  const departTime = 3.8, arrivalTime = 2.8, sceneFade = 1.25;
   let performer = null;
   let dwell, release, captionTimer, holdTimer, parked;
   let pointerX, pointerY;
@@ -248,12 +251,12 @@
     caption.parentElement.classList.toggle('found', Boolean(f));
   }
 
-  function settle() {
+  function settle(labelDuration = 950) {
     clearTimeout(release);
     if (!performer) return;
     performer.el.classList.remove('active');
     performer = null;
-    if (!moment) captionTimer = setTimeout(() => identify(null), 750);
+    if (!moment) captionTimer = setTimeout(() => identify(null), labelDuration);
     if (reducedMotion.matches) render(0);
   }
 
@@ -262,10 +265,14 @@
     settle();
     identify(f);
     f.el.classList.add('active');
-    f.response = 0;
-    f.magic = false;
-    f.variant = f.visits++ % 2;
-    if (f.id === 'clownfish') f.breaths = [];
+    // Return to a gesture partway through a release without snapping to
+    // the first frame or changing the direction of the turn.
+    if (f.active < .04) {
+      f.response = 0;
+      f.magic = false;
+      f.variant = f.visits++ % 2;
+      if (f.id === 'clownfish') f.breaths = [];
+    }
     performer = f;
     play(notes[f.id] || [392, 523, 659]);
     if (reducedMotion.matches) render(0);
@@ -279,8 +286,8 @@
       if (focus && focus === performer) {
         // A brief glance still plays the whole greeting. A change of target
         // immediately hands it off, including after a moment of gaze drift.
-        const end = performer.magic ? 3.6 : 2.7;
-        const remaining = reducedMotion.matches ? 0 : (end - performer.response) * 1000;
+        const end = performer.magic ? 2.95 : 2.25;
+        const remaining = reducedMotion.matches ? 0 : (end - performer.response) * 1000 / greetingRate;
         release = setTimeout(settle, max(380, remaining));
       }
       focus = f;
@@ -315,7 +322,7 @@
       return;
     }
     leave();
-    settle();
+    settle((departTime + arrivalTime) * 1000);
     untilVisit = max(untilVisit, 12);
     const lane = lanes[f.lane];
     lane.exchange = { age:0, keyboard:!pointer };
@@ -336,17 +343,20 @@
       if (lane.age > 15) lane.age -= 12;
       lane.age = max(2, lane.age);
     }
+    // Hand the name over along with the picture. Don't flash the hint in
+    // between, or interrupt a greeting already taking place elsewhere.
+    const labelAt = departTime + .25*arrivalTime;
+    if (before < labelAt && swap.age >= labelAt && !transition && !performer) {
+      identify(animalsById[groups[lane.row][lanes.indexOf(lane)]]);
+      captionTimer = setTimeout(() => identify(null), 4300);
+    }
     if (swap.age >= departTime + arrivalTime) {
       lane.exchange = null;
-      const incoming = animalsById[groups[lane.row][lanes.indexOf(lane)]];
       if (swap.keyboard) {
+        const incoming = animalsById[groups[lane.row][lanes.indexOf(lane)]];
         queueMicrotask(() => {
           if (document.activeElement === document.body) incoming.el.focus({preventScroll:true});
         });
-      } else if (parked && !transition && !performer) {
-        // The resting gaze can still learn the newcomer’s name.
-        identify(incoming);
-        captionTimer = setTimeout(() => identify(null), 2400);
       }
     }
   }
@@ -392,10 +402,10 @@
     leave();
     settle();
     identify(null);
-    transition = { kind, age:0 };
+    transition = { kind, age:0, out:kind === 'depart' ? 3.1 : sceneFade, into:1.45 };
     if (kind !== 'depart') parked = null;
     if (reducedMotion.matches) {
-      advanceScene(1.5);
+      advanceScene(transition.out + transition.into);
       render(0);
     }
   }
@@ -411,15 +421,16 @@
     if (!transition) return;
     const before = transition.age;
     const age = transition.age += dt;
-    visibility = smooth(abs(age - .65) / .65);
-    if (before < .65 && age >= .65) {
-      for (const f of life) f.active = 0;
+    const { out, into } = transition;
+    visibility = age < out ? 1 - smooth(age / out) : smooth((age - out) / into);
+    if (before < out && age >= out) {
+      for (const f of life) f.active = f.engagement = 0;
       for (const lane of lanes) {
         if (lane.exchange) advanceExchange(lane, departTime + arrivalTime);
       }
       if (transition.kind === 'encounter') {
         const id = encounters[eventIndex++ % encounters.length];
-        moment = { f:animalsById[id], age:0, duration:id === 'whale' ? 15 : 12 };
+        moment = { f:animalsById[id], age:0, duration:id === 'whale' ? 31 : 26 };
         identify(moment.f);
       } else {
         moment = null;
@@ -428,7 +439,7 @@
       }
       updateControls();
     }
-    if (age >= 1.3) transition = null;
+    if (age >= out + into) transition = null;
   }
 
   // Real buttons follow the projected silhouettes, including during keyboard
@@ -490,7 +501,7 @@
 
   // Keep the gaze target anchored even while its inhabitant moves closer.
   function place(f, x, y, width, height) {
-    f.el.hidden = f.opacity < .38 || Boolean(transition) || Boolean(f.leaving) || f.arriving > 0;
+    f.el.hidden = f.opacity < .38 || Boolean(transition) || Boolean(f.leaving) || f.arriving > .19;
     if (f.el.hidden) return;
     const bw = max(84, width), bh = max(88, height);
     f.el.style.width = bw + 'px';
@@ -502,11 +513,17 @@
   function react(f, dt) {
     const still = reducedMotion.matches;
     const selected = f === performer;
-    const releaseRate = f.leaving || (f.id === 'puffer' && !performer) ? 2.4 : 6;
-    f.active += (Number(selected) - f.active) * (still ? 1 : 1 - Math.exp(-dt * (selected ? 7 : releaseRate)));
-    if (selected || f.leaving) {
-      f.response += dt;
-      if (focus === f && !f.magic && f.response >= .94) {
+    // Ease in and out with zero velocity at both ends. On a held gaze the
+    // animal completes the gesture during the first part of its departure.
+    if (still) f.engagement = Number(selected);
+    else if (selected) f.engagement = min(1, f.engagement + dt / .91);
+    else if (!f.leaving || f.exit > .11) {
+      f.engagement = max(0, f.engagement - dt / (f.leaving ? 2.5 : 1.55));
+    }
+    f.active = smooth(f.engagement);
+    if (f.engagement > 0) {
+      f.response += dt * greetingRate;
+      if ((focus === f || f.leaving) && !f.magic && f.response >= .75) {
         f.magic = true;
         play(f.variant ? [659, 784] : [523, 784]);
       }
@@ -514,12 +531,13 @@
     // A brief nod, a full greeting, then a second reveal for sustained gaze.
     // Once the reveal is over the animal stays close without looping the show.
     const t = f.t = still ? 3.95 : f.response;
-    f.approach = f.active * (.22 + .78 * smooth((t - .48) / .94));
+    f.approach = f.active * (.19 + .81 * smooth((t - .1) / 1.12));
     f.show = f.approach * (1 - smooth((t - 4.85) / 1.6));
-    f.bonus = still ? f.active : f.magic ? f.active * smooth((t - .94) / .51) * (1 - smooth((t - 2.3) / 1.6)) : 0;
+    f.bonus = still ? f.active : f.magic ? f.active * smooth((t - .75) / .74) * (1 - smooth((t - 2.3) / 1.6)) : 0;
     f.rest = f.active * smooth((t - 5) / 1.45);
-    const speed = performer && !selected ? .34 : 1 + .76 * f.show - .58 * f.rest;
-    f.phase += dt * (speed + (f.leaving ? 1.3 : 0)) * TAU / f.period;
+    const speed = performer && !selected ? 1 - .55*performer.active : 1 + .23*f.show - .28*f.rest;
+    const kick = f.leaving ? .29 * sin(PI*f.exit) : 0;
+    f.phase += dt * swimRate * (speed + kick) * TAU / f.period;
   }
 
   function visit(slot, lane, dt) {
@@ -531,9 +549,13 @@
     f.leaving = swap && swap.age < departTime;
     f.exit = f.leaving ? smooth(swap.age / departTime) : 0;
     f.arriving = swap && !f.leaving ? 1 - smooth((swap.age - departTime) / arrivalTime) : 0;
-    const near = (still ? 1 : smooth(min(t, 1 - t) * 13)) * (1 - f.arriving);
+    const near = still ? 1 : smooth(min(t, 1 - t) * 13);
     react(f, dt);
-    f.opacity = visibility * (near + (1 - near) * f.active) * (1 - smooth((f.exit - .28) / .72));
+    // Keep a silhouette in view through most of the turn. Bring the next
+    // visitor into the light before it reaches its resting position.
+    const light = f.leaving ? 1 - smooth((swap.age / departTime - .49) / .51)
+      : swap ? smooth((swap.age - departTime) / (arrivalTime * .74)) : 1;
+    f.opacity = visibility * (near + (1 - near) * f.active) * light;
     if (lane === 2) {
       f.size = f.width * unit * (tall ? 1.27 : 1);
       f.cx = f.x = w * .5;
@@ -555,7 +577,7 @@
       if (f.id === 'sealion' && !tall) y += .04;
     }
     f.dir = lane === 0 ? 1 : -1;
-    f.cx = w * (x - f.dir * (f.arriving ? .15 * f.arriving : .05 * (1 - near) * (t < .5 ? 1 : 0)));
+    f.cx = w * (x - f.dir * .05 * (1 - near) * (t < .5 ? 1 : 0));
     f.cy = h * y;
     const size = f.width * unit * (1 + .045 * wave);
     const aspect = species[f.id] ? species[f.id][3] / species[f.id][2] :
@@ -568,20 +590,21 @@
   function pose(f, size, near, u) {
     const a = f.approach - .4 * f.rest;
     const still = reducedMotion.matches;
-    const t = max(0, f.t - .42);
-    const stroke = still ? 0 : f.active * sin(PI * smooth(t / 3.28));
-    const swing = still ? 0 : f.active * sin(TAU * smooth(t / 3.28)) * (f.variant ? -.86 : 1);
-    const bob = sin(f.phase) * (species[f.id] ? .015 : .036);
-    const turn = sin(f.phase * .5) * .12;
-    let reach = 0, rise = 0, pitch = 0, yaw = 0, roll = 0, zoom = .38;
+    // A single unhurried stroke: the nose leads, the body follows, then
+    // the roll settles. Let the animal's own stroke drive its vertical lift.
+    const t = still ? 0 : smooth((f.t - .08) / 3.45);
+    const stroke = f.active * sin(PI * t);
+    const swing = .72 * f.active * sin(TAU * t) * (f.variant ? -.86 : 1);
+    const bob = f.id === 'jelly' ? 0 : sin(f.phase - .65) * (species[f.id] ? .011 : .026);
+    const turn = sin(f.phase * .5) * .08;
+    let reach = 0, rise = 0, pitch = 0, yaw = 0, roll = 0, zoom = .28;
     switch (f.id) {
       case 'clownfish':
-        // Two short hops, then a trail of big pearly bubbles.
-        reach = .14 * swing;
-        rise = .17 * swing ** 2 + .035 * stroke;
-        pitch = .37 * swing;
-        yaw = .31 * stroke;
-        roll = .27 * swing;
+        reach = .09 * stroke;
+        rise = .12 * stroke;
+        pitch = .24 * swing;
+        yaw = .18 * stroke;
+        roll = .18 * swing;
         break;
       case 'puffer':
         rise = .14 * stroke;
@@ -589,18 +612,18 @@
         zoom = .22;
         break;
       case 'turtle':
-        reach = .105 * stroke;
+        reach = .084 * stroke;
         rise = .075 * swing;
         pitch = .18 * swing - .05 * stroke;
-        zoom = .29;
+        zoom = .22;
         break;
       case 'tang':
         // Show the blue flash along the flank as it sweeps through a bank.
-        reach = .22 * swing;
+        reach = .15 * stroke;
         rise = .17 * stroke;
         pitch = .46 * swing;
-        yaw = .39 * stroke;
-        roll = .48 * swing;
+        yaw = .21 * stroke;
+        roll = .36 * swing;
         break;
       case 'jelly':
         rise = .13 * stroke;
@@ -609,41 +632,41 @@
         zoom = .24;
         break;
       case 'manta':
-        reach = .11 * stroke + .063 * swing;
+        reach = .12 * stroke;
         pitch = .34 * swing;
         zoom = .23;
         break;
       case 'butterfly':
-        reach = .13 * sin(t * 4) * stroke;
-        rise = .26 * stroke;
-        yaw = .42 * swing;
-        pitch = .4 * sin(t * 5) * stroke;
+        reach = .14 * stroke;
+        rise = .2 * stroke;
+        yaw = .29 * swing;
+        pitch = .38 * swing;
         break;
       case 'emperor':
         rise = .14 * stroke;
         pitch = .26 * stroke;
-        yaw = -.54 * swing;
-        roll = -.41 * stroke;
+        yaw = -.35 * swing;
+        roll = -.28 * stroke;
         break;
       case 'idol':
-        rise = .24 * stroke;
-        pitch = .52 * swing;
+        rise = .16 * stroke;
+        pitch = .34 * swing;
         roll = .36 * stroke;
-        reach = .21 * swing;
+        reach = .12 * stroke;
         break;
       case 'mandarin':
       case 'anthias':
-        reach = .16 * swing;
+        reach = .12 * stroke;
         rise = .17 * stroke;
         pitch = .39 * swing;
         roll = (f.id === 'anthias' ? -.35 : .43) * stroke;
-        yaw = .43 * swing;
+        yaw = .24 * swing;
         break;
       case 'lionfish':
         pitch = .19 * swing;
-        yaw = -.51 * stroke;
+        yaw = -.32 * stroke;
         roll = .26 * swing;
-        zoom = .3;
+        zoom = .23;
         break;
       case 'seahorse':
         reach = .14 * swing;
@@ -652,11 +675,11 @@
         zoom = .24;
         break;
       case 'sealion':
-        reach = .13 * stroke;
+        reach = .09 * stroke;
         rise = -.04 * stroke + .02 * swing;
         pitch = .14 * swing;
-        roll = .3 * stroke;
-        zoom = .2;
+        roll = .15 * stroke;
+        zoom = .18;
         break;
       case 'whaleshark':
         rise = .055 * stroke;
@@ -667,16 +690,16 @@
     }
     // Repeated visits alternate a dip and an upward bank. The second beat
     // turns the animal toward the viewer and lights up its markings.
-    const cue = still ? 0 : f.active * sin(PI * clamp(f.t / .7));
-    pitch += .145 * cue + .12 * f.bonus * (f.variant ? -1 : 1);
-    yaw += .32 * f.bonus;
+    const cue = still ? 0 : f.active * sin(PI * smooth(f.t / .98));
+    pitch += .084 * cue + .045 * f.bonus * (f.variant ? -1 : 1);
+    yaw += .14 * f.bonus;
     const inward = tall ? .25 : .08;
     f.x = f.cx + size * (f.dir * reach + inward * a * (1 - 2 * f.cx / w));
     f.y = f.cy + size * (bob - rise - .035 * a);
-    f.bank = f.dir * ((.075 * cos(u * 8) + .045 * cos(f.phase)) * (1 - a) - pitch);
-    f.yaw = turn + yaw + (1 - near) * .46;
-    f.roll = .084 * sin(f.phase + 1) + roll;
-    f.size = size * (1 - .36 * (1 - near) * (1 - a) + zoom * a + .11 * stroke + .06 * f.bonus);
+    f.bank = f.dir * ((.064 * cos(u * 8) + .035 * cos(f.phase - .65)) * (1 - a) - pitch);
+    f.yaw = turn + yaw + (1 - near) * .36;
+    f.roll = .064 * sin(f.phase + 1) + roll;
+    f.size = size * (1 - .3 * (1 - near) * (1 - a) + zoom * a + .053 * stroke);
     // Keep the enlarged pose, including the tips of the fins, in the water.
     const edge = f.size * .51;
     f.x = max(edge, min(w - edge, f.x));
@@ -685,16 +708,26 @@
     if (f.id === 'seahorse') f.y = max(f.size * .93 + .07*h, f.y);
     if (f.id === 'lionfish') f.y = max(f.size * .5 + .065*h, f.y);
     if (f.id === 'sealion') f.y = max(f.size * .52 + .055*h, f.y);
-    // Swim into depth, leaving a clear gap before the next visitor glides in.
-    // Upright swimmers rise on the current instead of turning broadside.
+    // Follow a curved path into depth. Tip into the bend ahead of the
+    // body and let the tail follow. Upright species drift up with the tide.
     const vertical = f.id === 'jelly' || f.id === 'seahorse';
-    const dive = f.exit;
-    f.x += f.dir * min(w*.24, size*1.37) * dive * (vertical ? .29 : 1);
-    f.y += h * (f.arriving*.055 - dive * (vertical ? .24 : .14) + .038*sin(TAU*dive));
-    f.bank += f.dir * (.2*sin(TAU*dive) - .32*dive + .12*f.arriving);
-    f.yaw -= .87 * dive;
-    f.roll += .32 * sin(PI*dive);
-    f.size *= 1 - .75*dive;
+    const dive = f.exit, entry = f.arriving;
+    const run = min(w*.235, size*1.38, h*.415, abs(w*.5 - f.cx));
+    const arc = sin(PI*dive);
+    const downward = f.id === 'manta' || f.id === 'whaleshark' || f.id === 'tang';
+    const slope = downward ? .43 : -.46;
+    if (vertical) {
+      f.x += f.dir * run * (.25*dive + .09*arc - .18*entry);
+      f.y += min(.23*h, size*1.15) * (.58*entry - dive);
+      f.bank += f.dir * (.12*arc - .09*entry);
+    } else {
+      f.x += f.dir * run * (dive*(1.2 - .2*dive) - .49*entry);
+      f.y += run * (slope*dive*(.42 + .58*dive) + .14*entry*entry);
+      f.bank += f.dir * (slope * (.62*arc + .92*dive) - .23*entry);
+    }
+    f.yaw += .32*entry - .57*dive;
+    f.roll += .21 * arc;
+    f.size *= (1 - .34*entry) / (1 + 1.45*dive*dive);
   }
 
   const plankton = Array.from({length:36}, () => ({
@@ -743,7 +776,7 @@
       const y = h * wrap(p.y - time * .0036 * p.r, 1);
       const k = .5 + .5 * cos(time * .84 + p.phase);
       const r = max(.62, p.r * unit);
-      if (night > .15 && k > .43) glow(x, y, r * 6, '#61eade', k * night * .28);
+      if (night > .01 && k > .43) glow(x, y, r * 6, '#61eade', smooth((k-.43)/.57) * night * .24);
       ctx.fillStyle = '#d4ffff';
       ctx.globalAlpha = (.085 + k * (.28 + night * .34)) * (1 - attention * .75);
       ctx.beginPath();
@@ -751,7 +784,7 @@
       ctx.fill();
     }
     ctx.fillStyle = '#071635';
-    ctx.globalAlpha = attention * .29;
+    ctx.globalAlpha = attention * .17;
     ctx.fillRect(0, 0, w, h);
     ctx.globalAlpha = 1;
   }
@@ -798,15 +831,15 @@
     const t = reducedMotion.matches ? 1.4 : max(0, f.t - .46);
     const strength = f.active * sin(PI * clamp(t / 3.65));
     const color = f.color;
-    glow(f.x, f.y, f.size * .89, color, .41 * f.active + .3 * strength + .32 * f.bonus - .16 * f.rest);
+    glow(f.x, f.y, f.size * .8, color, .31 * f.active + .18 * strength + .15 * f.bonus - .12 * f.rest);
     if (f.bonus > .005 && !['clownfish','sealion','whaleshark','seahorse','lionfish'].includes(f.id)) {
       // A second, quieter constellation follows the signature gesture.
       const p = smooth((f.t - .94) / 2.75);
-      for (let i = 0; i < 4; i++) {
-        const angle = PI * ((f.variant ? -p : p) + i * .5);
+      for (let i = 0; i < 3; i++) {
+        const angle = .63*PI * (f.variant ? -p : p) + i * TAU/3;
         const r = f.size * (.39 + .21 * p);
         glint(f.x + r * cos(angle), f.y + r * sin(angle) * .83,
-          f.size * f.bonus * (.035 + .019 * cos(angle + i)), color, f.bonus);
+          f.size * f.bonus * (.024 + .012 * cos(angle + i)), color, .8*f.bonus);
       }
     }
     ctx.save();
@@ -814,33 +847,29 @@
     ctx.rotate(f.bank);
     ctx.scale(f.dir * f.size / 100, f.size / 100);
     if (f.id === 'clownfish') {
-      // Capture each exhale at the mouth. Once a bubble is free it floats
-      // upwards even as the fish dips back down on the next stroke.
       ctx.restore();
-      if (f.bonus > 0) {
-        const p = smooth((f.t - .94) / 3.6);
-        const r = f.size * (.22 + .045 * f.variant) * f.bonus;
-        const x = f.x + f.size * (.45 + .36 * p);
-        const y = f.y + f.size * (.045 - .56 * p);
-        shore.pearlBubble(x, y, r, f.bonus);
-      }
-      const cycle = f.visits;
+      // Let each bubble grow at the mouth, then leave it in the water
+      // with a little forward momentum as the fish turns away beneath it.
       for (let i = 0; i < 3; i++) {
-        const p = clamp((t - .26 - i * .43) / 2.35);
-        if (!p || p === 1) continue;
-        if (f.breaths[i]?.cycle !== cycle) {
-          f.breaths[i] = {
-            cycle,
-            x: (f.x + f.dir * f.size * .47 * cos(f.bank)) / w,
-            y: (f.y + f.size * (f.dir * .47 * sin(f.bank) + .045)) / h
-          };
+        const pearl = i === 1;
+        const age = (reducedMotion.matches ? 1.61 : f.t) - [.44, .77, 1.34][i];
+        const fill = pearl ? .48 : .25;
+        const rise = clamp((age - fill) / 1.55);
+        if (age <= 0 || rise === 1) continue;
+        let origin = f.breaths[i];
+        if (!origin) {
+          const r = (pearl ? 46 : i ? 14 : 21) * smooth(age/fill);
+          const x = f.x + f.size * .47 * cos(f.bank) + r*unit*.83;
+          const y = f.y + f.size * (.47*sin(f.bank) + .045) - r*unit*.25;
+          origin = { x:x/w, y:y/h, r };
+          if (age >= fill) f.breaths[i] = origin;
         }
-        const fade = f.active * sin(PI * p) ** .57;
-        const x = f.breaths[i].x * w + (58 * p + 15 * sin(5 * p + i)) * unit;
-        const y = f.breaths[i].y * h - p * 179 * unit;
-        const r = [29, 15, 21][i] * unit * smooth(4 * p);
-        bubble(x, y, r, fade);
-        glint(x + .6 * r, y - .72 * r, 11 * unit * fade, color, fade);
+        const r = origin.r * unit * (1 + .13*rise);
+        const x = origin.x*w + unit * (91*rise + 9*sin(PI*rise*1.7));
+        const y = origin.y*h - unit * rise*(98 + 66*rise);
+        const alpha = f.active * (1 - smooth((rise-.56)/.44));
+        if (pearl) shore.pearlBubble(x, y, r, alpha);
+        else bubble(x, y, r, alpha);
       }
       return;
     } else if (f.id === 'sealion') {
@@ -929,9 +958,10 @@
 
   function animal(f, attention) {
     if (!f.opacity) return;
-    const distance = attention * (1 - f.active);
-    f.opacity *= 1 - .47 * distance;
-    f.size *= 1 - .13 * distance;
+    // Neighbours recede in the light without changing scale every time
+    // the player shifts their gaze.
+    const distance = max(0, attention - f.active);
+    f.opacity *= 1 - .36 * distance;
     if (f.stationary) {
       shore.draw(f, floor, night);
       return;
@@ -952,7 +982,7 @@
       shore.puffer(brush, f);
     } else if (f.id === 'jelly') {
       drawJelly(brush, f.phase, f.show + .18 * f.rest);
-      if (f.bonus > 0) ctx.filter = 'hue-rotate(' + f.bonus * (f.variant ? 108 : -106) + 'deg)';
+      if (f.bonus > 0) ctx.filter = 'hue-rotate(' + f.bonus * (f.variant ? 57 : -65) + 'deg)';
     } else {
       ctx.globalAlpha *= 1 - night * .21 * (1 - f.active);
       if (f.id === 'manta') drawManta(brush, f.phase, f.show + .24 * f.rest);
@@ -964,36 +994,40 @@
 
   function render(dt) {
     if (!painter) return;
-    time += dt;
+    const drift = dt * .58;
+    time += drift;
     advanceScene(dt);
+    // Keep tails and flippers moving through both halves of the dissolve.
+    // On an early return, ease out of the route as the departure takes over.
+    const exit = transition?.kind === 'depart' ? smooth(transition.age / transition.out) : 0;
+    if (moment) moment.age = min(moment.duration, moment.age + dt*(1 - exit));
     if (!transition) {
       if (moment) {
-        moment.age += dt;
-        if (moment.age >= moment.duration) changeScene('return');
+        if (moment.age >= moment.duration - sceneFade) changeScene('return');
       } else if (lanes.some(lane => lane.exchange)) {
         for (const lane of lanes) {
           if (lane.exchange) advanceExchange(lane, dt);
         }
       } else if (!focus && !performer) {
         for (const lane of lanes) {
-          lane.age += dt;
+          lane.age += dt * swimRate;
           if (lane.age >= 24) {
             lane.age -= 24;
             lane.row = (lane.row + 1) % groups.length;
             if (lane === lanes[2]) groupIndex = (groupIndex + 1) % groups.length;
           }
         }
-        untilVisit -= dt;
+        untilVisit -= drift;
         if (untilVisit <= 0) changeScene('encounter');
       }
     }
-    cycleTime = (cycleTime + dt) % 112;
+    cycleTime = (cycleTime + drift) % 112;
     changeLight(dt);
     const visitors = moment ? [moment.f] : lanes.map((lane, i) => visit(lane, i, dt));
     for (const f of life) {
       if (!visitors.includes(f)) {
         f.el.hidden = true;
-        f.active = 0;
+        f.active = f.engagement = 0;
       }
     }
     ctx.clearRect(0, 0, w, h);
@@ -1003,7 +1037,6 @@
       react(f, dt);
       f.opacity = visibility;
       currents(.35);
-      const exit = transition?.kind === 'depart' ? smooth(transition.age / .65) : 0;
       const rect = ocean(f, reducedMotion.matches ? .5 : age / duration, w, h, unit, night, reducedMotion.matches, exit);
       place(f, ...rect);
       return;
@@ -1020,7 +1053,7 @@
 
   function frame(now) {
     const elapsed = now - lastTime;
-    if (elapsed >= 1000 / 32) {
+    if (elapsed >= 1000 / 65) {
       lastTime = now;
       render(min(.1, elapsed / 1000));
     }
@@ -1077,7 +1110,7 @@
     ocean = makeEncounters(ctx, painter, carapace, shore, glow, glint);
     window.addEventListener('resize', resize);
     reducedMotion.addEventListener('change', () => {
-      if (transition) advanceScene(1.5);
+      if (transition) advanceScene(transition.out + transition.into);
       for (const lane of lanes) {
         if (lane.exchange) advanceExchange(lane, departTime + arrivalTime);
       }
