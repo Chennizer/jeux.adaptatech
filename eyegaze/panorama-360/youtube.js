@@ -1,24 +1,5 @@
 'use strict';
 
-const lionsId = 'sPyAQQklc1s';
-
-function youtubeId(value) {
-  value = value.trim();
-  const valid = id => /^[\w-]{11}$/.test(id) ? id : '';
-  if (valid(value)) return value;
-  try {
-    const url = new URL(value.includes('://') ? value : 'https://' + value);
-    if (!['http:', 'https:'].includes(url.protocol)) return '';
-    const host = url.hostname.replace(/^(www|m|music)\./, '');
-    const [, kind, id] = url.pathname.split('/');
-    if (host === 'youtu.be') return valid(kind);
-    if (!['youtube.com', 'youtube-nocookie.com'].includes(host)) return '';
-    if (kind === 'watch') return valid(url.searchParams.get('v'));
-    if (['embed', 'live', 'shorts'].includes(kind)) return valid(id);
-  } catch { /* Incomplete link */ }
-  return '';
-}
-
 let youtubeReady;
 function loadYouTube() {
   if (window.YT?.Player) return Promise.resolve();

@@ -44,16 +44,20 @@ function viewer() {
   return {app, view, timers, player, updates};
 }
 
-test('accept a single YouTube video without forwarding arbitrary iframe URLs', () => {
-  const {app} = viewer();
-  const id = 'sPyAQQklc1s';
-  for (const url of [id, 'https://youtu.be/' + id + '?si=abc', 'www.youtube.com/watch?v=' + id,
-    'https://youtube-nocookie.com/embed/' + id, 'https://m.youtube.com/live/' + id]) {
-    assert.equal(app.youtubeId(url), id);
-  }
-  for (const url of ['https://fakeyoutube.com/watch?v=' + id, 'https://youtube.com/playlist?list=' + id,
-    'https://youtube.com/watch?v=short', 'javascript:alert(1)', '']) {
-    assert.equal(app.youtubeId(url), '');
+test('keep photo and video sources separate and offer only illustrated publisher presets', () => {
+  const videoDir = join(__dirname, '..', '..', 'videos-360');
+  const videos = readFileSync(join(videoDir, 'index.html'), 'utf8');
+  const photos = readFileSync(join(__dirname, '..', 'index.html'), 'utf8');
+  assert.doesNotMatch(photos, /youtube\.js|id="play"/);
+  assert.doesNotMatch(videos, /mapillary\.js|id="photo"|<input(?![^>]*type="range")/);
+  assert.doesNotMatch(photos + videos, /type="file"|video-link|local-video\.js/);
+  const cards = [...videos.matchAll(/<button [^>]*data-id="([^"]+)"[^>]*data-place="([^"]+)"[^>]*>\s*<img src="([^"]+)"/g)];
+  assert.equal(cards.length, 6);
+  assert.equal(new Set(cards.map(card => card[1])).size, cards.length);
+  assert.deepEqual(new Set(cards.map(card => card[2])), new Set(['BBC Earth', 'National Geographic']));
+  for (const [, id, , poster] of cards) {
+    assert.match(id, /^[\w-]{11}$/);
+    assert.match(readFileSync(join(videoDir, poster), 'utf8'), /<svg/);
   }
 });
 
