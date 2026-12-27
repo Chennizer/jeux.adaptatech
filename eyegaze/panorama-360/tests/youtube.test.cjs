@@ -4,10 +4,12 @@ const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const vm = require('node:vm');
 
-function viewer() {
+function viewer(autoStart = true) {
   const player = {
     muted: true,
     volume: 35,
+    isMuted() { return this.muted; },
+    loadVideoById(id) { this.loaded = id; },
     mute() { this.muted = true; },
     unMute() { this.muted = false; },
     setVolume(value) { this.volume = value; },
@@ -37,13 +39,15 @@ function viewer() {
       Player: function(element, options) {
         player.events = options.events;
         player.vars = options.playerVars;
+        player.host = options.host;
         return player;
       }
     }
   });
   vm.runInContext(readFileSync(join(__dirname, '..', 'youtube.js'), 'utf8'), app);
   const updates = [];
-  const view = app.videoView({replaceChildren() {}}, 'sPyAQQklc1s', {
+  const view = app.videoView({replaceChildren() {}}, {
+    prepared() { if (autoStart) view.start('sPyAQQklc1s'); },
     sound(enabled) { player.soundShown = enabled; },
     ready() { updates.push('ready'); },
     state(playing) { updates.push(playing); },
@@ -103,7 +107,7 @@ test('allow delayed spherical metadata and stop polling when paused', () => {
   const {player, timers, updates} = viewer();
   player.getSphericalProperties = () => ({});
   player.events.onReady();
-  assert.equal(timers.size, 1);
+  assert.equal(timers.size, 2); // Audio verification and spherical metadata.
   player.pauseVideo();
   assert.equal(timers.size, 0);
   player.getSphericalProperties = () => ({yaw: 0});
@@ -174,22 +178,56 @@ test('start with sound, preserve volume and keep manual mute across replay', () 
   assert.equal(silent.player.volume, 50);
 });
 
-test('show muted fallback once and let the speaker retry with sound', () => {
+test('prepare without playback, then start the selected video synchronously', () => {
+  const {view, player} = viewer(false);
+  player.events.onReady();
+  assert.equal(player.host, 'https://www.youtube-nocookie.com');
+  assert.equal(player.status, undefined);
+  assert.equal(player.loaded, undefined);
+  view.start('53PvDEkgbno');
+  assert.equal(player.loaded, '53PvDEkgbno');
+  assert.equal(player.muted, false);
+  assert.equal(player.status, 1);
+});
+
+test('blocked playback waits for Play and never retries muted', () => {
   const {view, player, updates} = viewer();
   const play = player.playVideo;
-  player.playVideo = () => player.events.onAutoplayBlocked();
+  let attempts = 0;
+  player.playVideo = () => {
+    attempts++;
+    player.events.onAutoplayBlocked();
+  };
   player.events.onReady();
-  assert.equal(player.muted, true);
-  assert.equal(player.soundShown, false);
+  assert.equal(attempts, 1);
+  assert.equal(player.muted, false);
   assert.equal(updates.at(-1), false);
   player.playVideo = play;
-  view.toggleSound();
+  player.muted = true;
+  view.play();
   assert.equal(player.muted, false);
-  assert.equal(player.soundShown, true);
   assert.equal(player.status, 1);
-  player.events.onAutoplayBlocked();
+});
+
+test('recover from mute restored after loading and pause if unmute is denied', () => {
+  const {view, player, timers, updates} = viewer();
+  function tick() {
+    const fn = timers.values().next().value;
+    timers.delete(fn);
+    fn();
+  }
+  player.events.onReady();
+  player.muted = true;
+  tick();
   assert.equal(player.muted, false);
-  view.dispose();
+  player.muted = true;
+  tick();
+  assert.equal(player.status, 2);
+  assert.equal(player.soundShown, false);
+  assert.equal(updates.at(-1), false);
   view.toggleSound();
   assert.equal(player.muted, false);
+  assert.equal(player.status, 1);
+  view.dispose();
+  assert.equal(timers.size, 0);
 });

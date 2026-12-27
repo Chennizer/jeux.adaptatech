@@ -26,7 +26,7 @@ function loadYouTube() {
 // YouTube measures yaw to the left, opposite to the photo viewer.
 // Read the current heading once per gesture so a drag on the video is
 // respected without resetting the angle to stale iframe data every frame.
-function videoView(container, id, {ready, state, fail, sound}) {
+function videoView(container, {prepared, ready, state, fail, sound}) {
   const mount = document.createElement('div');
   container.replaceChildren(mount);
   let player;
@@ -36,7 +36,8 @@ function videoView(container, id, {ready, state, fail, sound}) {
   let pitch = 0;
   let checks = 0;
   let checkTimer;
-  let firstPlay = true;
+  let started = false;
+  let audioTimer;
   let enabled = true;
 
   function setSound(on) {
@@ -50,6 +51,24 @@ function videoView(container, id, {ready, state, fail, sound}) {
     }
     sound(on);
   }
+  // The iframe applies commands asynchronously and may restore a saved
+  // mute when it loads a new video. Verify after playback actually starts.
+  function verifySound(retry = true) {
+    clearTimeout(audioTimer);
+    audioTimer = setTimeout(() => {
+      if (closed || !enabled) return;
+      if (!player.isMuted() && player.getVolume() !== 0) return;
+      if (retry) {
+        setSound(true);
+        verifySound(false);
+      } else {
+        player.pauseVideo();
+        sound(false);
+        state(false);
+      }
+    }, 350);
+  }
+
   const timeout = setTimeout(() => fail(new Error('youtube')), 20000);
 
   // Metadata can lag the first PLAYING event. Pauses and buffering should
@@ -69,18 +88,20 @@ function videoView(container, id, {ready, state, fail, sound}) {
   }
 
   function playback(status) {
-    if (closed) return;
+    if (closed || !started) return;
     clearTimeout(checkTimer);
+    clearTimeout(audioTimer);
     const playing = status === YT.PlayerState.PLAYING;
     if (playing || status === YT.PlayerState.PAUSED || status === YT.PlayerState.ENDED) state(playing);
     if (playing) {
-      firstPlay = false;
+      if (enabled) verifySound();
       check();
     }
   }
 
   player = new YT.Player(mount, {
-    width: '100%', height: '100%', videoId: id,
+    host: 'https://www.youtube-nocookie.com',
+    width: '100%', height: '100%',
     // Fullscreen belongs to the page so the gaze controls stay visible.
     playerVars: {
       origin: location.origin, playsinline: 1, fs: 0, rel: 0,
@@ -90,18 +111,14 @@ function videoView(container, id, {ready, state, fail, sound}) {
       onReady() {
         if (closed) return;
         clearTimeout(timeout);
-        setSound(true);
-        player.playVideo();
+        prepared();
       },
       onStateChange(event) { playback(event.data); },
       onAutoplayBlocked() {
         if (closed) return;
-        // Keep gaze-only playback available. Only the initial autoplay
-        // attempt can fall back to silent video, never an explicit unmute.
-        if (!firstPlay) return state(false);
-        firstPlay = false;
-        setSound(false);
-        player.playVideo();
+        // Never trade sound for autoplay. A direct Play gesture can retry.
+        clearTimeout(audioTimer);
+        state(false);
       },
       onError(event) {
         if (!closed) fail(new Error([101, 150].includes(event.data) ? 'embed' : 'youtube'));
@@ -109,6 +126,13 @@ function videoView(container, id, {ready, state, fail, sound}) {
     }
   });
   return {
+    start(id) {
+      if (closed || started) return;
+      started = true;
+      setSound(true);
+      player.loadVideoById(id);
+      player.playVideo();
+    },
     startTurn() {
       const current = player.getSphericalProperties?.();
       if (Number.isFinite(current?.yaw)) yaw = current.yaw;
@@ -124,12 +148,20 @@ function videoView(container, id, {ready, state, fail, sound}) {
     },
     toggleSound() {
       if (closed) return;
-      setSound(!enabled);
-      if (enabled && player.getPlayerState() !== YT.PlayerState.PLAYING) player.playVideo();
+      setSound(!enabled || player.isMuted() || player.getVolume() === 0);
+      if (enabled) {
+        if (player.getPlayerState() !== YT.PlayerState.PLAYING) player.playVideo();
+        else verifySound();
+      }
     },
-    play() { player.playVideo(); },
+    play() {
+      if (closed) return;
+      if (enabled) setSound(true);
+      player.playVideo();
+    },
     dispose() {
       closed = true;
+      clearTimeout(audioTimer);
       clearTimeout(timeout);
       clearTimeout(checkTimer);
       player.destroy();

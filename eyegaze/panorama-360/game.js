@@ -265,6 +265,48 @@ function loading(active) {
   $('language-toggle').disabled = active;
 }
 
+// Prepare an empty iframe while the user chooses a video. Keep the
+// actual load and play commands in the Start gesture, before fullscreen.
+let preparedVideo;
+async function prepareVideo() {
+  start.disabled = true;
+  const pending = t('Préparation du lecteur…', 'Preparing player…');
+  $('message').textContent = pending;
+  function failed(error) {
+    if (session) leave();
+    else {
+      preparedVideo?.dispose();
+      preparedVideo = null;
+      start.disabled = false;
+    }
+    $('message').textContent = failure(error);
+  }
+  try {
+    await loadYouTube();
+    preparedVideo = videoView($('view'), {
+      prepared() {
+        start.disabled = false;
+        if ($('message').textContent === pending) $('message').textContent = '';
+      },
+      fail: failed,
+      ready() { enableArrows(true); },
+      sound(enabled) {
+        speaker.hidden = false;
+        speaker.setAttribute('aria-pressed', String(enabled));
+        speaker.title = enabled ? t('Couper le son', 'Mute') : t('Activer le son', 'Unmute');
+      },
+      state(playing) {
+        player.classList.toggle('playing', playing);
+        if (playing && target === $('play')) stop();
+        $('play').hidden = playing;
+      }
+    });
+  } catch (error) {
+    failed(error);
+  }
+}
+if (video) prepareVideo();
+
 function leave() {
   if (!session) return;
   session.abort();
@@ -282,6 +324,7 @@ function leave() {
   if (ownsFullscreen && document.fullscreenElement === document.documentElement) document.exitFullscreen().catch(() => {});
   ownsFullscreen = false;
   start.focus({preventScroll: true});
+  if (video) prepareVideo();
 }
 $('cancel').onclick = $('exit').onclick = leave;
 if (speaker) speaker.onclick = () => {
@@ -308,7 +351,10 @@ function failure(error) {
 
 $('menu').onsubmit = async event => {
   event.preventDefault();
-  if (session) return;
+  if (session || start.disabled) return;
+  if (video && !preparedVideo) {
+    return prepareVideo();
+  }
   const id = video ? selected.dataset.id : photoKey();
   if (!id) {
     $('message').textContent = t('Entre un lien ou un numéro de photo Mapillary valide.', 'Enter a valid Mapillary link or photo ID.');
@@ -322,6 +368,20 @@ $('menu').onsubmit = async event => {
   $('message').textContent = video ? t('Chargement de la vidéo…', 'Loading video…')
     : t('Recherche d’une photo à 360°…', 'Looking for a 360° photo…');
   $('cancel').focus();
+  if (video) {
+    player.classList.add('video');
+    menu.hidden = true;
+    player.hidden = false;
+    enableArrows(false);
+    view = preparedVideo;
+    preparedVideo = null;
+    try {
+      view.start(id);
+    } catch (error) {
+      fail(new Error('youtube'));
+      return;
+    }
+  }
   if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
     document.documentElement.requestFullscreen().then(() => {
       if (session) ownsFullscreen = true;
@@ -334,30 +394,7 @@ $('menu').onsubmit = async event => {
     $('message').textContent = failure(error);
   }
   try {
-    if (video) {
-      await loadYouTube();
-      signal.throwIfAborted();
-      player.classList.add('video');
-      menu.hidden = true;
-      player.hidden = false;
-      enableArrows(false);
-      const events = {
-        fail,
-        ready() { enableArrows(true); },
-        sound(enabled) {
-          speaker.hidden = false;
-          speaker.setAttribute('aria-pressed', String(enabled));
-          speaker.title = enabled ? t('Couper le son', 'Mute') : t('Activer le son', 'Unmute');
-        },
-        state(playing) {
-          player.classList.toggle('playing', playing);
-          if (playing && target === $('play')) stop();
-          $('play').hidden = playing;
-        }
-      };
-      view = videoView($('view'), id, events);
-      return;
-    }
+    if (video) return;
     const custom = $('photo').value.trim();
     const place = custom ? null : selected.dataset;
     const photo = id === 'canal' ? {id, thumb_2048_url: canal} : await selectPanorama(id, place, signal);
