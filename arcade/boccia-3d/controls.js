@@ -1,5 +1,11 @@
 import { MAX_ANGLE, MIN_POWER, RAMP, RADIUS, aimAt, clamp, rollDistance } from './match.js';
 
+// A player can have consecutive turns. Bind the switch to the team, not the shot number.
+export function turnShortcut(opponent, team) {
+  if (opponent !== 'local') return 'Space Enter';
+  return team === 'red' ? 'Space' : 'Enter';
+}
+
 // Each turn starts immediately. No switch press is spent starting a scan.
 export function newShot(mode, jack) {
   if (mode === 'assisted') return { mode, stage: 'place', angle: 0, power: 0 };
@@ -23,15 +29,17 @@ export function sweep(shot, seconds, duration) {
   if (shot.stage === 'power') shot.power = MIN_POWER + (100 - MIN_POWER) * fraction;
 }
 
-// Let the helper point anywhere on the court, including outside the scanning
-// arc. Changing the target never advances to launch by itself.
-export function place(shot, point) {
-  if (!point || shot.mode !== 'assisted' || shot.stage === 'launch') return;
-  if (Math.abs(point.x) > 3 || point.z < 0 || point.z > 10) return;
+// Hover previews the line without arming the switch. A click, drag or dwell
+// locks it so moving the pointer to the launch button cannot spoil the shot.
+export function place(shot, point, lock = true) {
+  if (!point || shot.mode !== 'assisted' || shot.stage === 'launch') return false;
+  if (!lock && shot.stage === 'throw') return false;
+  if (Math.abs(point.x) > 3 || point.z < 0 || point.z > 10) return false;
   const x = clamp(point.x, -3 + RADIUS, 3 - RADIUS);
   const z = clamp(point.z, RADIUS, 10 - RADIUS);
   Object.assign(shot, aimAt(x, z, true));
-  shot.stage = 'throw';
+  if (lock) shot.stage = 'throw';
+  return true;
 }
 
 export function press(shot) {

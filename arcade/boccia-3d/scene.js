@@ -1,6 +1,6 @@
 import * as T from '../../pedagogique/developpement-cerebral/vendor/three.module.min.js';
 import { buildArena, grain, texture } from './arena.js';
-import { RAMP, RADIUS, position, rollDistance, target } from './match.js';
+import { RAMP, RADIUS, position, previewShot, scoringRadius, target } from './match.js';
 
 const colors = { red: '#fa2937', blue: '#2373fb', white: '#fffef7' };
 const up = new T.Vector3(0, 1, 0);
@@ -119,18 +119,93 @@ function buildGuide(scene) {
   guide.add(dots, end);
   scene.add(guide);
   const matrix = new T.Matrix4().makeRotationX(-Math.PI / 2);
-  return function updateGuide(visible, aim) {
+  return function updateGuide(visible, aim, contact) {
     guide.visible = visible;
     if (!visible) return;
     const point = target(aim);
     end.position.set(point.x, 0.015, -point.z);
     dots.count = 0;
-    for (let d = RAMP + rollDistance(aim.power) - 0.45; d > RAMP; d -= 0.23) {
+    const lineEnd = contact || point;
+    const length = Math.hypot(lineEnd.x, lineEnd.z + RAMP);
+    for (let d = length - (contact ? 0.1 : 0.45); d > RAMP; d -= 0.23) {
       const p = position(aim.angle, d);
       dots.setMatrixAt(dots.count++, matrix.setPosition(p.x, 0.012, -p.z));
     }
     dots.instanceMatrix.needsUpdate = true;
     dots.frustumCulled = false;
+  };
+}
+
+// Clip the scoring circle to the playing surface. Redraw its texture only
+// once per turn, even while the helper moves the mouse.
+function buildTactics(scene, sphere) {
+  const layer = new T.Group();
+  scene.add(layer);
+  const map = texture(600, 1000, () => {});
+  const zone = new T.Mesh(new T.PlaneGeometry(6, 10),
+    new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false }));
+  zone.rotation.x = -Math.PI / 2;
+  zone.position.set(0, 0.005, -5);
+  zone.renderOrder = -1;
+  layer.add(zone);
+  const ctx = map.image.getContext('2d');
+  let lastAim;
+  function markZone(end) {
+    const radius = scoringRadius(end);
+    zone.visible = radius !== null;
+    if (!zone.visible) return;
+    ctx.clearRect(0, 0, 600, 1000);
+    ctx.beginPath();
+    ctx.arc((3 + end.jack.x) * 100, (10 - end.jack.z) * 100, radius * 100, 0, Math.PI * 2);
+    ctx.fillStyle = '#dcff5533';
+    ctx.fill();
+    ctx.strokeStyle = '#e3ff77';
+    ctx.setLineDash([11, 6]);
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    map.needsUpdate = true;
+  }
+
+  // Reuse the same meshes for all previews. Solid balls are the real ones,
+  // translucent balls show where the shot and any displaced balls would stop.
+  const ghosts = [];
+  function showGhost(index, to, from, out) {
+    if (!ghosts[index]) {
+      const ball = flat(sphere, 0xffffff, 0.58);
+      ball.material.side = T.FrontSide;
+      const outline = ring(0.13, 0.024, 0xffffff, 0.95);
+      const line = flat(new T.BoxGeometry(0.035, 0.003, 1), 0xffffff, 0.85);
+      layer.add(ball, outline, line);
+      ghosts.push({ ball, outline, line });
+    }
+    const { ball, outline, line } = ghosts[index];
+    ball.visible = !out;
+    ball.material.color.set(colors[to.team]);
+    ball.position.set(to.x, RADIUS, -to.z);
+    outline.visible = true;
+    outline.material.color.set(out ? 0xff7659 : 0xffffff);
+    outline.position.set(to.x, 0.024, -to.z);
+    line.visible = !!from;
+    if (from) {
+      const dx = to.x - from.x, dz = to.z - from.z;
+      line.position.set(from.x + dx / 2, 0.02, -from.z - dz / 2);
+      line.scale.z = Math.hypot(dx, dz);
+      line.rotation.y = Math.atan2(dx, -dz);
+    }
+  }
+
+  return function updateTactics(end, aim) {
+    layer.visible = !!aim;
+    if (!aim) return;
+    if (lastAim !== aim) markZone(end);
+    lastAim = aim;
+    for (const { ball, outline, line } of ghosts) ball.visible = outline.visible = line.visible = false;
+    if (!aim.power) return { zone: zone.visible };
+    const { contact, stop, moved } = previewShot(end, aim);
+    let count = 0;
+    if (stop) showGhost(count++, stop, contact, false);
+    for (const { from, to, out } of moved) showGhost(count++, to, from, out);
+    return { zone: zone.visible, contact };
   };
 }
 
@@ -166,6 +241,7 @@ export function createView(canvas, marker) {
   const halo = ring(0.52, 0.028, 0xffffff, 0.78);
   const pool = ring(0.5, 0.5, 0xffffff, 0.12);
   const updateGuide = buildGuide(scene);
+  let updateTactics;
   scene.add(halo, pool);
   const objects = new Map();
   const shade = shadow(RADIUS * 4.3);
@@ -204,6 +280,7 @@ export function createView(canvas, marker) {
   function drawMenu() {
     pivot.visible = halo.visible = pool.visible = false;
     updateGuide(false);
+    updateTactics?.();
     syncBalls([]);
     display.visible = true;
     renderer.render(scene, closeup);
@@ -284,7 +361,6 @@ export function createView(canvas, marker) {
 
   function draw({ end, aim, top, ready, launch, follow }) {
     display.visible = false;
-    halo.visible = pool.visible = true;
     const camera = top ? overhead : main;
     const narrow = Math.max(0, 0.8 - main.aspect);
     // Start above and behind the ramp. Rise slightly while the ball rolls,
@@ -301,7 +377,11 @@ export function createView(canvas, marker) {
     ball.position.set(0, RADIUS + height * (1 - launch), -RAMP * launch);
     ball.rotation.x = 0.48 - launch * Math.hypot(RAMP, height) / RADIUS;
     contact.position.z = -launch * Math.hypot(RAMP, height);
-    updateGuide(ready && aim.stage !== 'place', aim);
+    const assisted = ready && aim.mode === 'assisted';
+    if (assisted) updateTactics ??= buildTactics(scene, sphere);
+    const tactics = updateTactics?.(end, assisted ? aim : null);
+    halo.visible = pool.visible = !tactics?.zone;
+    updateGuide(ready && aim.power > 0, aim, tactics?.contact);
     const jack = end.jack;
     halo.position.set(jack.x, 0.013, -jack.z);
     pool.position.set(jack.x, 0.011, -jack.z);

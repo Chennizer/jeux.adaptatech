@@ -138,6 +138,38 @@ export function measure(end) {
   return { nearest, red: points(red, nearest.blue), blue: points(blue, nearest.red) };
 }
 
+// The scoring zone extends to the closest opposing ball, if any.
+export function scoringRadius(end) {
+  const opponent = end.turn === 'red' ? 'blue' : 'red';
+  const radius = measure(end).nearest[opponent];
+  return Number.isFinite(radius) ? radius : null;
+}
+
+// Preview the same collisions and out-of-bounds rules on a private copy.
+// Keep the original order even if step() removes a ball from the court.
+export function previewShot(end, aim) {
+  const copies = end.balls.map(b => ({ ...b }));
+  const simulation = {
+    ...end, left: { ...end.left }, balls: copies.slice(),
+    jack: copies[end.balls.indexOf(end.jack)]
+  };
+  const shot = release(simulation, aim);
+  let contact = null;
+  // Bound the work per frame. A maximum-power shot rolls for about three seconds.
+  for (let i = 0; i < 6 / STEP; i++) {
+    const { moving, impact } = step(simulation);
+    if (impact && !contact) contact = { x: shot.x, z: shot.z };
+    if (!moving) break;
+  }
+  const moved = [];
+  copies.forEach((to, i) => {
+    const from = end.balls[i];
+    const out = !simulation.balls.includes(to);
+    if (out || distance(from, to) >= RADIUS / 2) moved.push({ from, to, out });
+  });
+  return { contact, stop: simulation.balls.includes(shot) ? shot : null, moved };
+}
+
 export function nextTeam(end) {
   const other = end.turn === 'red' ? 'blue' : 'red';
   if (!end.left[end.turn]) return end.left[other] ? other : null;

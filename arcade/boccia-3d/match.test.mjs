@@ -1,9 +1,10 @@
 // Run with node --test arcade/boccia-3d/match.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newShot, isScanning, sweep, place, press } from './controls.js';
+import { newShot, isScanning, sweep, place, press, turnShortcut } from './controls.js';
 import {
-  BALLS, ENDS, MAX_ANGLE, MIN_POWER, RADIUS, aimAt, distance, measure, newEnd, nextTeam, release, step, target
+  BALLS, ENDS, MAX_ANGLE, MIN_POWER, RADIUS, aimAt, distance, measure, newEnd,
+  nextTeam, previewShot, release, scoringRadius, step, target
 } from './match.js';
 
 function roll(end, aim) {
@@ -167,4 +168,85 @@ test('one-press sweeps cover the jack and keep maximum random throws inside the 
       assert.ok(Math.abs(shot.x) + RADIUS <= 3);
     }
   }
+});
+
+test('switches follow the team, including consecutive turns and blue opening the second end', () => {
+  const end = newEnd(1);
+  assert.equal(turnShortcut('local', end.turn), 'Space');
+  assert.equal(turnShortcut('cpu', end.turn), 'Space Enter');
+  roll(end, aimAt(0.5, 7.6));
+  end.turn = nextTeam(end);
+  assert.equal(turnShortcut('local', end.turn), 'Enter');
+  roll(end, aimAt(-1, 6));
+  assert.equal(turnShortcut('local', nextTeam(end)), 'Enter');
+  assert.equal(turnShortcut('local', newEnd(2).turn), 'Enter');
+});
+
+test('hover steers without arming, then a click locks the shot for the player', () => {
+  const aim = newShot('assisted', newEnd(1).jack);
+  place(aim, { x: -1, z: 6 }, false);
+  assert.ok(aim.angle < 0);
+  place(aim, { x: 1, z: 7 }, false);
+  assert.ok(aim.angle > 0);
+  press(aim);
+  assert.equal(aim.stage, 'place');
+  place(aim, { x: 1, z: 7 });
+  const locked = { ...aim };
+  place(aim, { x: 0, z: 1 }, false);
+  assert.deepEqual(aim, locked);
+  place(aim, { x: -2, z: 4 });
+  assert.ok(aim.angle < 0);
+  press(aim);
+  assert.equal(aim.stage, 'launch');
+});
+
+test('scoring zone uses the nearest opposing ball even if a friendly ball is closer', () => {
+  const end = newEnd(1);
+  Object.assign(end.jack, { x: 0, z: 6 });
+  assert.equal(scoringRadius(end), null);
+  roll(end, aimAt(0.3, 6));
+  assert.equal(scoringRadius(end), null);
+  end.turn = 'blue';
+  assert.ok(Math.abs(scoringRadius(end) - 0.3) < 0.001);
+  roll(end, aimAt(-0.9, 6));
+  roll(end, aimAt(-0.5, 6));
+  end.turn = 'red';
+  assert.ok(Math.abs(scoringRadius(end) - 0.5) < 0.001);
+});
+
+test('assisted preview predicts the shot, the pushed ball and the jack without taking a turn', () => {
+  const end = newEnd(1);
+  Object.assign(end.jack, { x: 0, z: 6 });
+  const red = roll(end, aimAt(0, 5.5));
+  end.turn = 'blue';
+  const before = JSON.stringify(end);
+  const aim = aimAt(0, 8, true);
+  const prediction = previewShot(end, aim);
+  assert.equal(JSON.stringify(end), before);
+  assert.ok(prediction.contact.z < red.z);
+  assert.equal(prediction.moved.length, 2);
+  const shot = roll(end, aim);
+  assert.ok(distance(prediction.stop, shot) < 0.001);
+  for (const { from, to, out } of prediction.moved) {
+    assert.equal(out, false);
+    assert.ok(distance(from, to) < 0.001);
+  }
+});
+
+test('assisted preview distinguishes a clear placement from a ball pushed out of bounds', () => {
+  const end = newEnd(1);
+  const setup = aimAt(0, 9.8, true);
+  const clear = previewShot(end, setup);
+  assert.equal(clear.contact, null);
+  assert.equal(clear.moved.length, 0);
+  assert.ok(distance(target(setup), clear.stop) < 0.001);
+  const red = roll(end, setup);
+  red.z = 9.97; // A previous push has left the ball straddling the baseline.
+  end.turn = 'blue';
+  const shot = aimAt(0, 9.905, true);
+  const prediction = previewShot(end, shot);
+  assert.equal(prediction.moved[0].from, red);
+  assert.equal(prediction.moved[0].out, true);
+  roll(end, shot);
+  assert.ok(!end.balls.includes(red));
 });

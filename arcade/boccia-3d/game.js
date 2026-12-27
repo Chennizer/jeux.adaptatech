@@ -2,7 +2,7 @@ import {
   ENDS, BALLS, STEP, distance,
   newEnd, release, step, measure, nextTeam, computerAim
 } from './match.js';
-import { isScanning, newShot, press, place, sweep } from './controls.js';
+import { isScanning, newShot, press, place, sweep, turnShortcut } from './controls.js';
 import { translate } from './copy.js';
 
 const $ = id => document.getElementById(id);
@@ -11,6 +11,10 @@ const opponents = Array.from(document.querySelectorAll('[data-opponent]'));
 const start = $('control-panel-start-button');
 const menu = $('menu');
 const action = $('launch');
+const steps = Array.from(action.querySelectorAll('[data-step]'));
+const actionLabel = action.querySelector('span');
+const keycap = action.querySelector('kbd');
+const meter = $('meter');
 const settings = $('settings');
 const summary = $('summary');
 const canvas = $('court');
@@ -102,22 +106,44 @@ function scoreboard() {
   }
 }
 
+function updateMeter(aim) {
+  const value = aim.stage === 'aim' ? 50 * (1 + aim.angle / aim.arc) : aim.power;
+  meter.style.setProperty('--value', value + '%');
+}
+
+function showAction(stage, team) {
+  const shortcut = turnShortcut(config.opponent, team);
+  action.setAttribute('aria-keyshortcuts', shortcut);
+  action.dataset.team = config.opponent === 'local' ? team : '';
+  keycap.textContent = t(shortcut === 'Enter' ? 'enter' : 'space');
+  keycap.hidden = stage === 'place';
+  actionLabel.textContent = t(stage);
+  const active = steps.findIndex(el => el.dataset.step === stage);
+  steps.forEach((el, index) => {
+    el.classList.toggle('current', index === active);
+    el.classList.toggle('done', index < active);
+  });
+  steps[active].append(actionLabel, keycap);
+}
+
 function updateStatus() {
   const { end, aim, ready } = state;
   const stage = aim.stage === 'aim' && config.mode === 'single' ? 'throw' : aim.stage;
   const feedback = $('feedback');
   const settled = phase === 'settled' || phase === 'return';
-  $('meter').hidden = !ready || aim.stage !== 'power';
+  meter.hidden = !ready || config.mode !== 'full' || !isScanning(aim);
+  if (!meter.hidden) {
+    meter.dataset.stage = stage;
+    updateMeter(aim);
+  }
   action.hidden = !ready;
   action.disabled = !ready || stage === 'place';
   feedback.hidden = !settled;
   let message = t(phase === 'cpu' ? 'thinking' : 'rolling');
   if (ready) {
-    const icons = { aim: 'crosshair', power: 'bolt', throw: 'launch-icon', place: 'pointer' };
-    action.querySelector('use').setAttribute('href', '#' + icons[stage]);
-    action.querySelector('span').textContent = t(stage);
-    action.querySelector('kbd').hidden = stage === 'place';
+    showAction(stage, end.turn);
     message = player(end.turn) + '. ' + t(stage);
+    if (!keycap.hidden) message += '. ' + keycap.textContent;
     const { nearest } = measure(end);
     const distances = ['red', 'blue'].filter(team => Number.isFinite(nearest[team]))
       .map(team => player(team) + ' ' + Math.round(nearest[team] * 100) + ' cm');
@@ -208,9 +234,7 @@ function animate(dt) {
     case 'ready':
       if (isScanning(state.aim)) {
         sweep(state.aim, elapsed, config.sweep);
-        if (state.aim.stage === 'power') {
-          $('meter').firstElementChild.style.width = state.aim.power + '%';
-        }
+        if (!meter.hidden) updateMeter(state.aim);
         needsPaint = true;
       }
       break;
@@ -286,6 +310,7 @@ function setMenu(open) {
   dragging = false;
   menu.hidden = !open;
   $('hud').hidden = open;
+  $('status').classList.toggle('full', config.mode === 'full');
   $('game').classList.toggle('menu-open', open);
   $('game').focus();
   view.resize();
@@ -329,10 +354,11 @@ $('home').onclick = showMenu;
 $('resume').onclick = resume;
 action.onclick = switchPress;
 
-function aim(point) {
-  if (!point || !state.ready || config.mode !== 'assisted') return;
-  place(state.aim, point);
-  updateStatus();
+function aim(point, lock = true) {
+  if (!menu.hidden || !state.ready || config.mode !== 'assisted') return;
+  const stage = state.aim.stage;
+  if (!place(state.aim, point, lock)) return;
+  if (state.aim.stage !== stage) updateStatus();
   render();
 }
 canvas.onpointerdown = event => {
@@ -343,12 +369,15 @@ canvas.onpointerdown = event => {
 };
 canvas.onlostpointercapture = () => dragging = false;
 canvas.onpointermove = event => {
-  if (dragging) aim(view.aimPoint(event.clientX, event.clientY, state.top));
+  if (!menu.hidden || !state.ready || config.mode !== 'assisted') return;
+  if (!dragging && (event.pointerType === 'touch' || state.aim.stage === 'throw')) return;
+  aim(view.aimPoint(event.clientX, event.clientY, state.top), dragging);
 };
 
 document.addEventListener('keydown', event => {
   if (!view || settings.open) return;
-  const activation = event.key === ' ' || event.key === 'Enter' || event.code === 'Space';
+  const key = event.key === ' ' || event.code === 'Space' ? 'Space' : event.key;
+  const activation = key === 'Space' || key === 'Enter';
   if (activation && event.repeat) return event.preventDefault();
   if (summary.open) return;
   if (event.key === 'Escape') {
@@ -369,12 +398,15 @@ document.addEventListener('keydown', event => {
   if (!activation) return;
   // Tab can focus a choice before it is selected. Let the first press select it.
   const focused = event.target.closest('button');
-  if (focused && !focused.matches('[data-mode][aria-pressed="true"], [data-opponent][aria-pressed="true"]')) return;
+  if (focused && focused !== action &&
+      !focused.matches('[data-mode][aria-pressed="true"], [data-opponent][aria-pressed="true"]')) return;
   event.preventDefault();
   if (!menu.hidden) {
     if (phase && selectedMode === config.mode && selectedOpponent === config.opponent) resume();
     else start.click();
-  } else switchPress();
+  } else if (turnShortcut(config.opponent, state.end.turn).split(' ').includes(key)) {
+    switchPress();
+  }
 });
 
 $('view').onclick = () => {
