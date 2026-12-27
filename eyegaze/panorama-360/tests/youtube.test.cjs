@@ -56,7 +56,7 @@ function viewer(autoStart = true) {
   return {app, view, timers, player, updates};
 }
 
-test('keep photo and video sources separate and offer only illustrated publisher presets', () => {
+test('keep photo and video sources separate and offer only the two curated video collections', () => {
   const videoDir = join(__dirname, '..', '..', 'videos-360');
   const videos = readFileSync(join(videoDir, 'index.html'), 'utf8');
   const photos = readFileSync(join(__dirname, '..', 'index.html'), 'utf8');
@@ -64,11 +64,18 @@ test('keep photo and video sources separate and offer only illustrated publisher
   assert.doesNotMatch(videos, /mapillary\.js|id="photo"|<input(?![^>]*type="range")/);
   assert.doesNotMatch(photos + videos, /type="file"|video-link|local-video\.js/);
   const cards = [...videos.matchAll(/<button [^>]*data-id="([^"]+)"[^>]*data-place="([^"]+)"[^>]*>\s*<img src="([^"]+)"/g)];
-  assert.equal(cards.length, 6);
+  assert.equal(cards.length, 12);
+  assert.equal((videos.match(/data-group="adventure" data-id=/g) || []).length, 6);
   assert.equal(new Set(cards.map(card => card[1])).size, cards.length);
-  assert.deepEqual(new Set(cards.map(card => card[2])), new Set(['BBC Earth', 'National Geographic']));
+  assert.deepEqual(cards.slice(6).map(card => card[1]), [
+    'G5Y_X9VeNrw', 'V5rJVPSSoFs', '89JMIs4Hu5k', '-xNN-bJQ4vI', 'Au5ro1NOnhI', 'hEdzv7D4CbQ'
+  ]);
   for (const [, id, , poster] of cards) {
     assert.match(id, /^[\w-]{11}$/);
+    if (poster.startsWith('https:')) {
+      assert.equal(poster, 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg');
+      continue;
+    }
     assert.match(readFileSync(join(videoDir, poster), 'utf8'), /<svg/);
   }
 });

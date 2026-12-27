@@ -129,6 +129,47 @@ for (const place of places) {
 
 if (video) {
   selected = places.find(button => button.dataset.id === params.get('youtube')) || places[0];
+  const groups = [...$('collections').querySelectorAll('button')];
+  const groupOf = button => button.dataset.group || 'nature';
+  const choices = new Map();
+  function showGroup(group) {
+    choices.set(groupOf(selected), selected);
+    for (const tab of groups) tab.setAttribute('aria-pressed', tab.dataset.group === group);
+    for (const card of places) card.hidden = groupOf(card) !== group;
+    selected = choices.get(group) || places.find(card => !card.hidden);
+    preview();
+  }
+  for (const tab of groups) tab.onclick = () => showGroup(tab.dataset.group);
+  showGroup(groupOf(selected));
+
+  // Extra metadata is optional. A slow response must never change selection.
+  for (const card of places.filter(card => card.dataset.group === 'adventure')) {
+    const poster = card.querySelector('img');
+    const fallback = () => {
+      poster.onerror = null;
+      poster.src = '../../gaming/promenade/custom.svg';
+      if (selected === card) $('art').src = poster.src;
+    };
+    poster.onerror = fallback;
+    if (poster.complete && !poster.naturalWidth) fallback();
+    if (card.dataset.place !== 'YouTube') continue;
+    const url = 'https://www.youtube.com/watch?v=' + card.dataset.id;
+    fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent(url))
+      .then(response => response.ok ? response.json() : null)
+      .then(info => {
+        if (!info) return;
+        if (info.author_name) card.dataset.place = info.author_name;
+        const label = card.querySelector('[data-auto-title]');
+        if (info.title && label) {
+          label.textContent = label.dataset.en = label.dataset.fr = info.title;
+          card.title = info.title;
+        }
+        if (selected === card) {
+          $('place').textContent = card.dataset.place;
+          $('title').textContent = card.querySelector('span').textContent;
+        }
+      }).catch(() => {});
+  }
 } else {
   $('photo').oninput = preview;
   function example(value) {
