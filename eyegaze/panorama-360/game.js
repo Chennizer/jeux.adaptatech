@@ -151,6 +151,17 @@ if (video) {
 }
 translate();
 
+const cursorTimeout = 3000;
+let lastCursor;
+
+// A stalled tracker can keep sending pointer events at identical coordinates.
+function recordCursor(event) {
+  const {clientX: x, clientY: y} = event;
+  if (lastCursor && lastCursor.x === x && lastCursor.y === y) return false;
+  lastCursor = {x, y, pressed: Boolean(event.buttons), time: performance.now()};
+  return true;
+}
+
 function stop() {
   clearTimeout(timer);
   cancelAnimationFrame(frame);
@@ -178,6 +189,11 @@ function aim(button, source) {
     const speed = Number($('speed').value);
     let last = performance.now();
     function turn(now) {
+      // Include dwell time. Keep the last position after stopping so
+      // repeated samples cannot restart rotation until the cursor moves.
+      if (source !== 'keyboard' && lastCursor && performance.now() - lastCursor.time >= cursorTimeout) {
+        return stop();
+      }
       const dt = Math.max(0, Math.min(100, now - last));
       moveView(button, speed * dt / 1000);
       last = now;
@@ -217,15 +233,24 @@ player.addEventListener('pointercancel', hidePointer);
 // pointer over a tile even though the person has not looked there yet.
 for (const button of player.querySelectorAll('button')) {
   button.onpointermove = event => {
-    if (event.pointerType !== 'touch' && !event.buttons && input !== 'keyboard') aim(button, 'gaze');
+    if (event.pointerType === 'touch' || input === 'keyboard' || button.disabled) return;
+    if (!Object.hasOwn(directions, button.id)) {
+      if (!event.buttons) aim(button, 'gaze');
+      return;
+    }
+    if (event.buttons && !lastCursor?.pressed) return;
+    if (recordCursor(event)) aim(button, event.buttons ? 'press' : 'gaze');
   };
   button.onpointerleave = button.onpointercancel = () => {
+    lastCursor = null;
     if (target === button && input !== 'keyboard') stop();
   };
   if (button === speaker || button === $('exit') || button === $('play')) continue;
   button.onpointerdown = event => {
     if (event.button !== 0) return;
     if (button.hasPointerCapture(event.pointerId)) button.releasePointerCapture(event.pointerId);
+    lastCursor = null;
+    if (event.pointerType !== 'touch') recordCursor(event);
     aim(button, 'press');
   };
   button.onclick = event => {
@@ -236,9 +261,11 @@ for (const button of player.querySelectorAll('button')) {
   };
 }
 window.addEventListener('pointerup', () => {
+  if (lastCursor?.pressed) lastCursor = null;
   if (input === 'press') stop();
 });
 function resetInput() {
+  lastCursor = null;
   stop();
   hidePointer();
 }
