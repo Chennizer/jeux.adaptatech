@@ -6,6 +6,13 @@ const vm = require('node:vm');
 
 function viewer() {
   const player = {
+    muted: true,
+    volume: 35,
+    mute() { this.muted = true; },
+    unMute() { this.muted = false; },
+    setVolume(value) { this.volume = value; },
+    getVolume() { return this.volume; },
+    getPlayerState() { return this.status; },
     heading: 3,
     pitch: 0,
     getSphericalProperties() { return {yaw: this.heading, pitch: this.pitch}; },
@@ -37,6 +44,7 @@ function viewer() {
   vm.runInContext(readFileSync(join(__dirname, '..', 'youtube.js'), 'utf8'), app);
   const updates = [];
   const view = app.videoView({replaceChildren() {}}, 'sPyAQQklc1s', {
+    sound(enabled) { player.soundShown = enabled; },
     ready() { updates.push('ready'); },
     state(playing) { updates.push(playing); },
     fail(error) { updates.push(error.message); }
@@ -146,4 +154,42 @@ test('show Play at the end without flashing a button during buffering', () => {
   assert.equal(updates.at(-1), false);
   view.play();
   assert.equal(updates.at(-1), true);
+});
+
+test('start with sound, preserve volume and keep manual mute across replay', () => {
+  const {view, player} = viewer();
+  player.events.onReady();
+  assert.equal(player.muted, false);
+  assert.equal(player.soundShown, true);
+  assert.equal(player.volume, 35);
+  view.toggleSound();
+  view.play();
+  assert.equal(player.muted, true);
+  assert.equal(player.soundShown, false);
+  view.toggleSound();
+  assert.equal(player.muted, false);
+  const silent = viewer();
+  silent.player.volume = 0;
+  silent.player.events.onReady();
+  assert.equal(silent.player.volume, 50);
+});
+
+test('show muted fallback once and let the speaker retry with sound', () => {
+  const {view, player, updates} = viewer();
+  const play = player.playVideo;
+  player.playVideo = () => player.events.onAutoplayBlocked();
+  player.events.onReady();
+  assert.equal(player.muted, true);
+  assert.equal(player.soundShown, false);
+  assert.equal(updates.at(-1), false);
+  player.playVideo = play;
+  view.toggleSound();
+  assert.equal(player.muted, false);
+  assert.equal(player.soundShown, true);
+  assert.equal(player.status, 1);
+  player.events.onAutoplayBlocked();
+  assert.equal(player.muted, false);
+  view.dispose();
+  view.toggleSound();
+  assert.equal(player.muted, false);
 });

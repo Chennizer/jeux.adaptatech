@@ -3,6 +3,7 @@
 const $ = id => document.getElementById(id);
 const menu = $('control-panel');
 const player = $('player');
+const speaker = $('sound');
 const pointer = $('gazePointer');
 const start = $('control-panel-start-button');
 const places = [...$('destination').querySelectorAll('button')];
@@ -164,12 +165,14 @@ function aim(button, source) {
   input = source;
   const back = button === $('exit');
   const play = button === $('play');
-  const dwell = Math.max(back ? 1500 : play ? 900 : 0, Number($('dwell').value));
+  const audio = button === speaker;
+  const dwell = Math.max(back ? 1500 : (play || audio) ? 900 : 0, Number($('dwell').value));
   const delay = source === 'gaze' ? dwell : 0;
   function begin() {
     if (back) return leave();
     button.classList.remove('pending');
     if (play) return view.play();
+    if (audio) return view.toggleSound();
     view.startTurn?.();
     button.classList.add('turning');
     const speed = Number($('speed').value);
@@ -219,7 +222,7 @@ for (const button of player.querySelectorAll('button')) {
   button.onpointerleave = button.onpointercancel = () => {
     if (target === button && input !== 'keyboard') stop();
   };
-  if (button === $('exit') || button === $('play')) continue;
+  if (button === speaker || button === $('exit') || button === $('play')) continue;
   button.onpointerdown = event => {
     if (event.button !== 0) return;
     if (button.hasPointerCapture(event.pointerId)) button.releasePointerCapture(event.pointerId);
@@ -270,7 +273,7 @@ function leave() {
   view?.dispose();
   view = null;
   player.classList.remove('video', 'playing');
-  if (video) $('play').hidden = true;
+  if (video) speaker.hidden = $('play').hidden = true;
   enableArrows(true);
   player.hidden = true;
   menu.hidden = false;
@@ -281,6 +284,10 @@ function leave() {
   start.focus({preventScroll: true});
 }
 $('cancel').onclick = $('exit').onclick = leave;
+if (speaker) speaker.onclick = () => {
+  stop();
+  view?.toggleSound();
+};
 if (video) $('play').onclick = () => {
   stop();
   view?.play();
@@ -337,6 +344,11 @@ $('menu').onsubmit = async event => {
       const events = {
         fail,
         ready() { enableArrows(true); },
+        sound(enabled) {
+          speaker.hidden = false;
+          speaker.setAttribute('aria-pressed', String(enabled));
+          speaker.title = enabled ? t('Couper le son', 'Mute') : t('Activer le son', 'Unmute');
+        },
         state(playing) {
           player.classList.toggle('playing', playing);
           if (playing && target === $('play')) stop();

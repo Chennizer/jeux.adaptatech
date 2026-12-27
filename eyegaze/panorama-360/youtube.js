@@ -26,7 +26,7 @@ function loadYouTube() {
 // YouTube measures yaw to the left, opposite to the photo viewer.
 // Read the current heading once per gesture so a drag on the video is
 // respected without resetting the angle to stale iframe data every frame.
-function videoView(container, id, {ready, state, fail}) {
+function videoView(container, id, {ready, state, fail, sound}) {
   const mount = document.createElement('div');
   container.replaceChildren(mount);
   let player;
@@ -36,7 +36,20 @@ function videoView(container, id, {ready, state, fail}) {
   let pitch = 0;
   let checks = 0;
   let checkTimer;
-  let retried = false;
+  let firstPlay = true;
+  let enabled = true;
+
+  function setSound(on) {
+    enabled = on;
+    if (on) {
+      // YouTube can remember both mute and a zero volume from earlier visits.
+      if (player.getVolume() === 0) player.setVolume(50);
+      player.unMute();
+    } else {
+      player.mute();
+    }
+    sound(on);
+  }
   const timeout = setTimeout(() => fail(new Error('youtube')), 20000);
 
   // Metadata can lag the first PLAYING event. Pauses and buffering should
@@ -60,7 +73,10 @@ function videoView(container, id, {ready, state, fail}) {
     clearTimeout(checkTimer);
     const playing = status === YT.PlayerState.PLAYING;
     if (playing || status === YT.PlayerState.PAUSED || status === YT.PlayerState.ENDED) state(playing);
-    if (playing) check();
+    if (playing) {
+      firstPlay = false;
+      check();
+    }
   }
 
   player = new YT.Player(mount, {
@@ -74,14 +90,17 @@ function videoView(container, id, {ready, state, fail}) {
       onReady() {
         if (closed) return;
         clearTimeout(timeout);
+        setSound(true);
         player.playVideo();
       },
       onStateChange(event) { playback(event.data); },
       onAutoplayBlocked() {
         if (closed) return;
-        if (retried) return state(false);
-        retried = true;
-        player.mute();
+        // Keep gaze-only playback available. Only the initial autoplay
+        // attempt can fall back to silent video, never an explicit unmute.
+        if (!firstPlay) return state(false);
+        firstPlay = false;
+        setSound(false);
         player.playVideo();
       },
       onError(event) {
@@ -102,6 +121,11 @@ function videoView(container, id, {ready, state, fail}) {
       yaw = (yaw - horizontal + 360) % 360;
       pitch = nextPitch;
       player.setSphericalProperties({yaw, pitch, enableOrientationSensor: false});
+    },
+    toggleSound() {
+      if (closed) return;
+      setSound(!enabled);
+      if (enabled && player.getPlayerState() !== YT.PlayerState.PLAYING) player.playVideo();
     },
     play() { player.playVideo(); },
     dispose() {
