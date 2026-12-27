@@ -143,8 +143,9 @@ if (video) {
   showGroup(groupOf(selected));
 
   // Extra metadata is optional. A slow response must never change selection.
-  for (const card of places.filter(card => card.dataset.group === 'adventure')) {
+  for (const card of places) {
     const poster = card.querySelector('img');
+    if (!poster.src.startsWith('https://i.ytimg.com/')) continue;
     const fallback = () => {
       poster.onerror = null;
       poster.src = '../../gaming/promenade/custom.svg';

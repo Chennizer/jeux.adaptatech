@@ -67,9 +67,11 @@ test('keep photo and video sources separate and offer only the two curated video
   assert.equal(cards.length, 12);
   assert.equal((videos.match(/data-group="adventure" data-id=/g) || []).length, 6);
   assert.equal(new Set(cards.map(card => card[1])).size, cards.length);
-  assert.deepEqual(cards.slice(6).map(card => card[1]), [
-    'G5Y_X9VeNrw', 'V5rJVPSSoFs', '89JMIs4Hu5k', '-xNN-bJQ4vI', 'Au5ro1NOnhI', 'hEdzv7D4CbQ'
+  const adventures = [...videos.matchAll(/data-group="adventure" data-id="([^"]+)"/g)];
+  assert.deepEqual(adventures.map(match => match[1]), [
+    '53PvDEkgbno', 'V5rJVPSSoFs', '89JMIs4Hu5k', '-xNN-bJQ4vI', 'Au5ro1NOnhI', 'hEdzv7D4CbQ'
   ]);
+  assert.match(videos, /<button type="button" data-id="G5Y_X9VeNrw"/);
   for (const [, id, , poster] of cards) {
     assert.match(id, /^[\w-]{11}$/);
     if (poster.startsWith('https:')) {
