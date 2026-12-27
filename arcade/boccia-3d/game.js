@@ -7,6 +7,8 @@ import { translate } from './copy.js';
 
 const $ = id => document.getElementById(id);
 const modes = Array.from(document.querySelectorAll('[data-mode]'));
+const opponents = Array.from(document.querySelectorAll('[data-opponent]'));
+const start = $('control-panel-start-button');
 const menu = $('menu');
 const action = $('launch');
 const settings = $('settings');
@@ -21,6 +23,16 @@ try {
   if (['fr', 'en', 'ja'].includes(saved)) config.language = saved;
 } catch { /* Private browsing can disable storage. */ }
 const t = key => translate(config.language, key);
+// Editing the menu between throws must leave a paused match intact.
+let selectedMode = config.mode;
+let selectedOpponent = config.opponent;
+
+function updateMenu() {
+  for (const button of modes) button.setAttribute('aria-pressed', button.dataset.mode === selectedMode);
+  for (const button of opponents) button.setAttribute('aria-pressed', button.dataset.opponent === selectedOpponent);
+  $('mode-description').textContent = t(selectedMode + 'Help');
+}
+
 const state = {
   top: false, follow: 0, launch: 0, ready: false, aim: null, end: newEnd(1)
 };
@@ -63,12 +75,8 @@ function translateUI() {
   document.documentElement.lang = config.language;
   document.querySelectorAll('[data-text]').forEach(el => el.textContent = t(el.dataset.text));
   document.querySelectorAll('[data-label]').forEach(el => label(el, t(el.dataset.label)));
-  $('language-toggle').textContent = config.language === 'ja' ? '日本語' : config.language.toUpperCase();
-  for (const button of modes) {
-    const hint = t(button.dataset.mode + 'Help');
-    button.title = hint;
-    button.setAttribute('aria-description', hint);
-  }
+  $('language-toggle').textContent = { fr: 'EN', en: '日本語', ja: 'FR' }[config.language];
+  updateMenu();
   label($('view'), t(state.top ? 'ramp' : 'top'));
 }
 
@@ -285,6 +293,9 @@ function setMenu(open) {
 }
 
 function showMenu() {
+  selectedMode = config.mode;
+  selectedOpponent = config.opponent;
+  updateMenu();
   $('resume').hidden = !phase;
   setMenu(true);
 }
@@ -298,11 +309,22 @@ function resume() {
 
 for (const button of modes) {
   button.onclick = () => {
-    config.mode = button.dataset.mode;
-    setMenu(false);
-    startEnd(1);
+    selectedMode = button.dataset.mode;
+    updateMenu();
   };
 }
+for (const button of opponents) {
+  button.onclick = () => {
+    selectedOpponent = button.dataset.opponent;
+    updateMenu();
+  };
+}
+start.onclick = () => {
+  config.mode = selectedMode;
+  config.opponent = selectedOpponent;
+  setMenu(false);
+  startEnd(1);
+};
 $('home').onclick = showMenu;
 $('resume').onclick = resume;
 action.onclick = switchPress;
@@ -334,18 +356,24 @@ document.addEventListener('keydown', event => {
     else resume();
     return;
   }
-  if (!menu.hidden && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+  if (!menu.hidden && event.key.startsWith('Arrow')) {
     event.preventDefault();
-    const current = modes.indexOf(document.activeElement);
-    const delta = event.key === 'ArrowDown' ? 1 : -1;
-    modes[current < 0 ? 0 : (current + delta + modes.length) % modes.length].focus();
+    const group = opponents.includes(event.target) ? opponents : modes;
+    const current = group.indexOf(document.activeElement);
+    const delta = ['ArrowDown', 'ArrowRight'].includes(event.key) ? 1 : -1;
+    const button = group[current < 0 ? 0 : (current + delta + group.length) % group.length];
+    button.focus();
+    button.click();
     return;
   }
-  if (!activation || event.target.closest('button')) return;
+  if (!activation) return;
+  // Tab can focus a choice before it is selected. Let the first press select it.
+  const focused = event.target.closest('button');
+  if (focused && !focused.matches('[data-mode][aria-pressed="true"], [data-opponent][aria-pressed="true"]')) return;
   event.preventDefault();
   if (!menu.hidden) {
-    if (phase) resume();
-    else modes[0].click();
+    if (phase && selectedMode === config.mode && selectedOpponent === config.opponent) resume();
+    else start.click();
   } else switchPress();
 });
 
@@ -376,7 +404,7 @@ $('language-toggle').onclick = () => {
 };
 $('options').onclick = () => {
   resetDwell();
-  for (const id of ['opponent', 'language', 'dwell']) $(id).value = config[id];
+  for (const id of ['language', 'dwell']) $(id).value = config[id];
   $('reduce').checked = config.reduced;
   $('speed').value = config.sweep;
   settings.showModal();
@@ -384,11 +412,6 @@ $('options').onclick = () => {
 $('close-settings').onclick = () => settings.close();
 $('setup').onsubmit = event => {
   event.preventDefault();
-  if (config.opponent !== $('opponent').value) {
-    phase = null;
-    $('resume').hidden = true;
-  }
-  config.opponent = $('opponent').value;
   config.language = $('language').value;
   config.dwell = +$('dwell').value;
   config.sweep = +$('speed').value;
@@ -422,7 +445,7 @@ document.addEventListener('pointermove', event => {
   resetDwell();
   if (!element || element.disabled) return;
   if (element === canvas && (!menu.hidden || !state.ready || config.mode !== 'assisted')) return;
-  if (element !== canvas && !element.matches('[data-mode], #launch, #next, #view, #resume')) return;
+  if (element !== canvas && !element.matches('[data-mode], [data-opponent], #control-panel-start-button, #launch, #next, #view, #resume')) return;
   const point = element === canvas && view.aimPoint(x, y, state.top);
   if (element === canvas && !point) return;
   const indicator = point ? cursor : element;
@@ -472,7 +495,7 @@ try {
     view.resize();
     render();
   });
-  for (const button of modes) button.disabled = false;
+  start.disabled = false;
   showMenu();
 } catch (error) {
   console.error(error);

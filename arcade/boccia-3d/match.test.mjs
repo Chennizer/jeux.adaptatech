@@ -15,7 +15,7 @@ function roll(end, aim) {
 }
 
 test('the guide and the ball agree on clear shots at several angles and powers', () => {
-  for (const aim of [{ angle: -26, power: 15 }, { angle: 0, power: 52 }, { angle: 14, power: 87 }]) {
+  for (const aim of [{ angle: -MAX_ANGLE, power: MIN_POWER }, { angle: 0, power: 52 }, { angle: 14, power: 87 }]) {
     const end = newEnd(1);
     const point = target(aim);
     assert.ok(distance(point, roll(end, aim)) < 0.001);
@@ -34,7 +34,7 @@ test('a direct hit moves the jack and leaves the two balls separate', () => {
 test('a miss costs a ball and cannot score, even when both players miss', () => {
   const end = newEnd(1);
   for (let i = 0; i < 2 * BALLS; i++) {
-    const shot = roll(end, { angle: 26, power: 100 });
+    const shot = roll(end, { angle: MAX_ANGLE, power: 100 });
     assert.ok(!end.balls.includes(shot));
     end.turn = nextTeam(end);
   }
@@ -141,4 +141,30 @@ test('a helper can replace a target without throwing, and the next turn needs a 
   assert.equal(aim.stage, 'launch');
   assert.ok(distance(point, roll(end, aim)) < 0.001);
   assert.equal(newShot('assisted', end.jack).stage, 'place');
+});
+
+test('power measures the roll from the end of the ramp, including the far half of the court', () => {
+  for (const power of [25, 50, 75, 94]) {
+    const end = newEnd(1);
+    const aim = { angle: 0, power };
+    const point = target(aim);
+    assert.ok(Math.abs(point.z - power * 0.105) < 0.001);
+    assert.ok(distance(point, roll(end, aim)) < 0.001);
+  }
+});
+
+test('one-press sweeps cover the jack and keep maximum random throws inside the sidelines', t => {
+  t.mock.method(Math, 'random', () => 0.99999);
+  for (let number = 1; number <= ENDS; number++) {
+    const end = newEnd(number);
+    for (const seconds of [0, 10]) {
+      const aim = newShot('single', end.jack);
+      assert.ok(Math.abs(aimAt(end.jack.x, end.jack.z).angle) < aim.arc);
+      sweep(aim, seconds, 5);
+      press(aim);
+      const shot = roll(end, aim);
+      assert.ok(end.balls.includes(shot));
+      assert.ok(Math.abs(shot.x) + RADIUS <= 3);
+    }
+  }
 });

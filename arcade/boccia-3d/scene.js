@@ -1,6 +1,6 @@
 import * as T from '../../pedagogique/developpement-cerebral/vendor/three.module.min.js';
 import { buildArena, grain, texture } from './arena.js';
-import { RAMP, RADIUS, position, target } from './match.js';
+import { RAMP, RADIUS, position, rollDistance, target } from './match.js';
 
 const colors = { red: '#fa2937', blue: '#2373fb', white: '#fffef7' };
 const up = new T.Vector3(0, 1, 0);
@@ -82,7 +82,7 @@ function shadow(size) {
   return mesh;
 }
 
-const height = 0.23;
+const height = 0.19;
 function buildRamp() {
   const ramp = new T.Group();
   function rail(x, y, width, thickness, color, metalness = 0.1) {
@@ -101,6 +101,7 @@ function buildRamp() {
     rail(0.183 * side, 0.1, 0.012, 0.004, lime);
     rail(0.144 * side, 0.059, 0.012, 0.04, '#e9f6fc', 0.26);
   }
+  ramp.scale.set(0.74, 0.74, 1);
   ramp.rotation.x = -Math.atan(height / RAMP);
   ramp.position.y = height;
   return ramp;
@@ -108,7 +109,7 @@ function buildRamp() {
 
 function buildGuide(scene) {
   const guide = new T.Group();
-  const dots = new T.InstancedMesh(new T.CircleGeometry(0.038, 12),
+  const dots = new T.InstancedMesh(new T.CircleGeometry(0.034, 12),
     new T.MeshBasicMaterial({ color: 0xffffff }), 50);
   const end = ring(0.29, 0.043, lime);
   const fill = ring(0.25, 0.25, lime, 0.27);
@@ -124,7 +125,7 @@ function buildGuide(scene) {
     const point = target(aim);
     end.position.set(point.x, 0.015, -point.z);
     dots.count = 0;
-    for (let d = aim.power * 0.11 - 0.45; d > RAMP; d -= 0.23) {
+    for (let d = RAMP + rollDistance(aim.power) - 0.45; d > RAMP; d -= 0.23) {
       const p = position(aim.angle, d);
       dots.setMatrixAt(dots.count++, matrix.setPosition(p.x, 0.012, -p.z));
     }
@@ -137,8 +138,8 @@ export function createView(canvas, marker) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' });
   renderer.setClearColor(0x12253c);
   const scene = new T.Scene();
-  const sign = buildArena(scene);
-  const main = new T.PerspectiveCamera(46, 1, 0.03, 60);
+  buildArena(scene);
+  const main = new T.PerspectiveCamera(55, 1, 0.03, 60);
   const overhead = new T.OrthographicCamera(-4, 4, 6, -6, 0.1, 50);
   overhead.position.set(0, 6, -4.6);
   overhead.up.set(0, 0, -1);
@@ -167,13 +168,12 @@ export function createView(canvas, marker) {
   const updateGuide = buildGuide(scene);
   scene.add(halo, pool);
   const objects = new Map();
-  const shade = shadow(0.54);
+  const shade = shadow(RADIUS * 4.3);
   const axis = new T.Vector3();
   const pointer = new T.Vector2();
   const ray = new T.Raycaster();
   const floor = new T.Plane(up, 0);
   const world = new T.Vector3();
-  let camera = main;
 
   // A second camera frames the same court and leather materials for the menu.
   const closeup = new T.PerspectiveCamera(39, 1, 0.02, 50);
@@ -189,7 +189,7 @@ export function createView(canvas, marker) {
     mesh.scale.setScalar(scale);
     const base = shade.clone();
     base.position.set(x + 0.012, 0.001, z);
-    base.scale.setScalar(0.8 * scale);
+    base.scale.setScalar(0.88 * scale);
     const cast = shade.clone();
     cast.material = shade.material.clone();
     cast.material.opacity = 0.48;
@@ -197,12 +197,12 @@ export function createView(canvas, marker) {
     cast.scale.set(scale * 1.54, scale * 0.94, scale);
     display.add(mesh, cast, base);
   }
-  displayBall('blue', 0.121, -0.157, 1, 0.3);
-  displayBall('red', -0.12, 0, 1, -0.48);
-  displayBall('white', 0.075, 0.102, 0.62, 1.85);
+  displayBall('blue', 0.114, -0.165, 1, 0.3);
+  displayBall('red', -0.116, 0, 1, -0.48);
+  displayBall('white', 0.056, 0.112, 0.73, 1.85);
 
   function drawMenu() {
-    pivot.visible = halo.visible = pool.visible = sign.visible = false;
+    pivot.visible = halo.visible = pool.visible = false;
     updateGuide(false);
     syncBalls([]);
     display.visible = true;
@@ -215,8 +215,8 @@ export function createView(canvas, marker) {
     renderer.setSize(w, h, false);
     const ratio = w / h;
     if (canvas.closest('.menu-open')) {
-      const offset = Math.max(0, 0.79 / ratio - 0.72);
-      closeup.position.set(0, 0.286 + offset * 0.14, 0.79 + offset);
+      const offset = Math.max(0, 0.68 / ratio - 0.63);
+      closeup.position.set(0, 0.245 + offset * 0.14, 0.82 + offset);
       closeup.rotation.x = -0.156;
       closeup.aspect = ratio;
       closeup.updateProjectionMatrix();
@@ -230,10 +230,9 @@ export function createView(canvas, marker) {
     const depth = Math.max(5.38 * h / pixels, 3.45 / ratio);
     overhead.position.z = -5 + (h - lower - upper) * depth / h;
     // Keep the ends of the sweep visible on a portrait display.
-    const portraitFov = T.MathUtils.radToDeg(2 * Math.atan(0.41 / ratio));
-    main.fov = Math.max(portraitFov, 46 + Math.max(0, 0.61 - pixels / h) * 70);
+    const portraitFov = T.MathUtils.radToDeg(2 * Math.atan(0.37 / ratio));
+    main.fov = Math.max(portraitFov, 55 + Math.max(0, 0.69 - pixels / h) * 78);
     main.setViewOffset(w, h, 0, (h - lower - upper) * 0.10, w, h);
-    sign.visible = h >= 700 && w > 720 && ratio >= 1;
     main.updateProjectionMatrix();
     overhead.left = -depth * ratio;
     overhead.right = depth * ratio;
@@ -279,17 +278,20 @@ export function createView(canvas, marker) {
         if (length) item.mesh.rotateOnWorldAxis(axis.set(-dz, 0, -dx).normalize(), length / RADIUS);
       }
       item.mesh.position.set(b.x, RADIUS, -b.z);
-      item.shadow.position.set(b.x + 0.03, 0.008, -b.z + 0.019);
+      item.shadow.position.set(b.x + 0.02, 0.008, -b.z + 0.014);
     }
   }
 
   function draw({ end, aim, top, ready, launch, follow }) {
     display.visible = false;
     halo.visible = pool.visible = true;
-    camera = top ? overhead : main;
-    const narrow = Math.max(0, 1 - main.aspect);
-    main.position.set(0, 1.19 + follow * 3.1 + narrow * 2.4, 2.8 - follow * 0.6);
-    main.rotation.x = -0.264 - 0.31 * follow - narrow * 0.58;
+    const camera = top ? overhead : main;
+    const narrow = Math.max(0, 0.8 - main.aspect);
+    // Start above and behind the ramp. Rise slightly while the ball rolls,
+    // keeping the throwing line and the far baseline in the same view.
+    const lift = follow * follow * (3 - 2 * follow);
+    main.position.set(0, 2.55 + narrow * 1.8 + lift * 1.65, 3.28);
+    main.rotation.x = -0.494 - narrow * 0.29 - lift * 0.135;
     main.updateMatrixWorld();
     syncBalls(end.balls);
     pivot.rotation.y = -aim.angle * Math.PI / 180;
