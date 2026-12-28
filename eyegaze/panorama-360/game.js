@@ -14,14 +14,15 @@ const credits = new Map();
 const canal = 'https://raw.githubusercontent.com/mapillary/mapillary-js/main/doc/static/img/theory/polygon-equirectangular-panorama.jpg';
 let selected = places[0];
 let ownsFullscreen = false;
-let english = false;
+let language = 'fr';
+const languageToggle = $('language-toggle');
 let session;
 let view;
 let target;
 let input;
 let frame;
 let timer;
-const t = (fr, en) => english ? en : fr;
+const t = (fr, en, ja = en) => language === 'ja' ? ja : language === 'en' ? en : fr;
 const arrows = {
   ArrowLeft: $('left'), ArrowRight: $('right'), ArrowUp: $('up'), ArrowDown: $('down')
 };
@@ -48,12 +49,14 @@ function settings() {
     const unit = {size: ' %', opacity: ' %', dwell: ' ms', speed: '°/s'}[control.id];
     control.labels[0].querySelector('output').value = control.value + unit;
   }
+  if (video) return;
   document.body.style.setProperty('--size', $('size').value);
   document.body.style.setProperty('--opacity', $('opacity').value + '%');
 }
 
 try {
-  english = localStorage.getItem('siteLanguage') === 'en';
+  const preferred = (video && localStorage.getItem('videos360Language')) || localStorage.getItem('siteLanguage');
+  if (preferred === 'en' || (video && preferred === 'ja')) language = preferred;
   const saved = JSON.parse(localStorage.getItem('panorama360') || '{}');
   for (const control of controls) {
     const value = saved[control.id] ?? (control.id === 'dwell' ? localStorage.getItem('eyegazeDwellTime') : null);
@@ -65,7 +68,9 @@ for (const control of controls) {
   control.oninput = () => {
     settings();
     try {
-      localStorage.setItem('panorama360', JSON.stringify(Object.fromEntries(controls.map(c => [c.id, c.value]))));
+      const saved = JSON.parse(localStorage.getItem('panorama360') || '{}');
+      for (const field of controls) saved[field.id] = field.value;
+      localStorage.setItem('panorama360', JSON.stringify(saved));
     } catch {}
   };
 }
@@ -93,29 +98,41 @@ function preview() {
   const sample = !video && photoKey() === 'canal';
   $('art').src = sample ? canal : button?.querySelector('img').src || '../../gaming/promenade/custom.svg';
   $('title').textContent = sample ? 'Canal' : button?.querySelector('span').textContent || t('Mon panorama', 'My panorama');
-  $('place').textContent = (english && data?.placeEn) || data?.place || 'Mapillary';
+  $('place').textContent = (language === 'en' && data?.placeEn) || data?.place || 'Mapillary';
   if (video) $('watch').href = 'https://www.youtube.com/watch?v=' + selected.dataset.id;
   else showCredits(credits.get(photoKey()));
 }
 
 function translate() {
-  document.documentElement.lang = t('fr', 'en');
-  $('language-toggle').textContent = t('EN', 'FR');
+  document.documentElement.lang = language;
+  if (video) {
+    languageToggle.value = language;
+    languageToggle.setAttribute('aria-label', t('Langue', 'Language', '言語'));
+  } else languageToggle.textContent = t('EN', 'FR');
   for (const el of document.querySelectorAll('[data-en]')) {
     el.dataset.fr ??= el.textContent;
-    el.textContent = t(el.dataset.fr, el.dataset.en);
+    el.textContent = t(el.dataset.fr, el.dataset.en, el.dataset.ja);
   }
-  $('left').ariaLabel = t('Tourner à gauche', 'Turn left');
-  $('up').ariaLabel = t('Regarder en haut', 'Look up');
-  $('down').ariaLabel = t('Regarder en bas', 'Look down');
-  $('right').ariaLabel = t('Tourner à droite', 'Turn right');
+  if (video) document.title = $('options-main-title').textContent + ' · Adaptatech';
+  $('left').ariaLabel = t('Tourner à gauche', 'Turn left', '左を向く');
+  $('up').ariaLabel = t('Regarder en haut', 'Look up', '上を見る');
+  $('down').ariaLabel = t('Regarder en bas', 'Look down', '下を見る');
+  $('right').ariaLabel = t('Tourner à droite', 'Turn right', '右を向く');
   preview();
 }
 
-$('language-toggle').onclick = () => {
-  english = !english;
-  translate();
-};
+if (video) {
+  languageToggle.onchange = () => {
+    language = languageToggle.value;
+    try { localStorage.setItem('videos360Language', language); } catch {}
+    translate();
+  };
+} else {
+  languageToggle.onclick = () => {
+    language = language === 'fr' ? 'en' : 'fr';
+    translate();
+  };
+}
 for (const place of places) {
   place.onclick = () => {
     selected = place;
@@ -162,7 +179,7 @@ if (video) {
         if (info.author_name) card.dataset.place = info.author_name;
         const label = card.querySelector('[data-auto-title]');
         if (info.title && label) {
-          label.textContent = label.dataset.en = label.dataset.fr = info.title;
+          label.textContent = label.dataset.ja = label.dataset.en = label.dataset.fr = info.title;
           card.title = info.title;
         }
         if (selected === card) {
@@ -331,7 +348,7 @@ function loading(active) {
   start.hidden = active;
   $('loading').hidden = !active;
   $('options-inline-container').inert = active;
-  $('language-toggle').disabled = active;
+  languageToggle.disabled = active;
 }
 
 // Prepare an empty iframe while the user chooses a video. Keep the
@@ -339,7 +356,7 @@ function loading(active) {
 let preparedVideo;
 async function prepareVideo() {
   start.disabled = true;
-  const pending = t('Préparation du lecteur…', 'Preparing player…');
+  const pending = t('Préparation du lecteur…', 'Preparing player…', 'プレーヤーを準備中…');
   $('message').textContent = pending;
   function failed(error) {
     if (session) leave();
@@ -362,7 +379,7 @@ async function prepareVideo() {
       sound(enabled) {
         speaker.hidden = false;
         speaker.setAttribute('aria-pressed', String(enabled));
-        speaker.title = enabled ? t('Couper le son', 'Mute') : t('Activer le son', 'Unmute');
+        speaker.title = enabled ? t('Couper le son', 'Mute', 'ミュートする') : t('Activer le son', 'Unmute', 'ミュートを解除する');
       },
       state(playing) {
         player.classList.toggle('playing', playing);
@@ -407,9 +424,9 @@ if (video) $('play').onclick = () => {
 
 function failure(error) {
   switch (error.message) {
-    case 'not360': return t('La rotation est indisponible. Essaie une autre vidéo ou Chrome sur ordinateur.', 'Rotation unavailable. Try another video or desktop Chrome.');
-    case 'embed': return t('Le propriétaire limite la lecture sur les autres sites. Choisis une autre vidéo.', 'The owner restricts playback on other sites. Choose another video.');
-    case 'youtube': return t('Impossible de lire cette vidéo YouTube. Essaie une autre vidéo.', 'Unable to play this YouTube video. Try another video.');
+    case 'not360': return t('La rotation est indisponible. Essaie une autre vidéo ou Chrome sur ordinateur.', 'Rotation unavailable. Try another video or desktop Chrome.', '視点を動かせません。別の動画かパソコン版の Chrome をお試しください。');
+    case 'embed': return t('Le propriétaire limite la lecture sur les autres sites. Choisis une autre vidéo.', 'The owner restricts playback on other sites. Choose another video.', 'この動画は他のサイトで再生できません。別の動画を選んでください。');
+    case 'youtube': return t('Impossible de lire cette vidéo YouTube. Essaie une autre vidéo.', 'Unable to play this YouTube video. Try another video.', 'この YouTube 動画を再生できません。別の動画を選んでください。');
     case 'flat': return t('Cette photo n’est pas à 360°. Essaie le panorama d’essai.', 'This photo is not a 360° image. Try the sample panorama.');
     case 'nearby': return t('Aucune photo à 360° trouvée à proximité. Choisis une autre scène.', 'No nearby 360° photo found. Choose another scene.');
     case 'limit': return t('Mapillary reçoit trop de demandes. Réessaie plus tard.', 'Mapillary is busy. Try again later.');
@@ -434,7 +451,7 @@ $('menu').onsubmit = async event => {
   session = new AbortController();
   const {signal} = session;
   loading(true);
-  $('message').textContent = video ? t('Chargement de la vidéo…', 'Loading video…')
+  $('message').textContent = video ? t('Chargement de la vidéo…', 'Loading video…', '動画を読み込み中…')
     : t('Recherche d’une photo à 360°…', 'Looking for a 360° photo…');
   $('cancel').focus();
   if (video) {
