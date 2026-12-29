@@ -364,13 +364,13 @@ export function createView(canvas, marker) {
     overhead.updateProjectionMatrix();
     overhead.updateMatrixWorld();
 
-    // Sit next to the left rail, backing up slightly on narrow screens for the sweep.
-    const wide = T.MathUtils.smoothstep(ratio, 0.78, 1.55);
+    // Move farther to the left as the screen widens, leaving room for the full sweep.
+    const wide = T.MathUtils.smoothstep(ratio, 0.78, 16 / 9);
     const narrow = Math.max(0, 0.8 - ratio);
-    rampEye.set(-0.25 - 0.17 * wide, 1.96 - 0.19 * wide, 2.48 - 0.42 * wide);
+    rampEye.set(-0.30 - 0.30 * wide, 1.96 - 0.19 * wide, 2.48 - 0.42 * wide);
     followEye.set(rampEye.x, 4.05 + narrow * 1.95, 3.25);
     followPitch = 0.617 + narrow * 0.36;
-    const portraitFov = T.MathUtils.radToDeg(2 * Math.atan(0.44 / ratio));
+    const portraitFov = T.MathUtils.radToDeg(2 * Math.atan(0.46 / ratio));
     main.fov = Math.max(portraitFov, 56 + Math.max(0, 0.69 - pixels / h) * 78);
     // Shift the lens to centre the 5 m cross. Keeping the heading parallel
     // to the sidelines makes the transverse lines level throughout the shot.
