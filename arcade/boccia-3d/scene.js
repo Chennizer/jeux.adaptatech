@@ -1,5 +1,6 @@
 import * as T from '../../pedagogique/developpement-cerebral/vendor/three.module.min.js';
 import { buildArena, grain, texture } from './arena.js';
+import { buildHand } from './hand.js';
 import { RAMP, RADIUS, position, previewShot, scoringRadius, target } from './match.js';
 
 const colors = { red: '#fa2937', blue: '#2373fb', white: '#fffef7' };
@@ -82,13 +83,19 @@ function shadow(size) {
   return mesh;
 }
 
-// Follow the centre of the ball. The last tangent is horizontal so the
-// rolling ball exits exactly at the physics model's release point.
-const path = new T.CubicBezierCurve3(
-  new T.Vector3(0, 1.18, 0.39), new T.Vector3(0, 0.83, 0.20),
-  new T.Vector3(0, RADIUS, -0.24), new T.Vector3(0, RADIUS, -RAMP)
-);
-const rampLength = path.getLength();
+// The ball rests on a level tray. Both bends share a tangent and the
+// outlet is horizontal at the physics model's release point.
+const start = new T.Vector3(0, 1.18, 0.335);
+const lip = new T.Vector3(0, start.y, 0.205);
+const bend = new T.Vector3(0, 0.57, -0.16);
+export const rampPath = new T.CurvePath();
+rampPath.add(new T.LineCurve3(start, lip));
+rampPath.add(new T.CubicBezierCurve3(lip, new T.Vector3(0, start.y, -0.02),
+  new T.Vector3(0, 0.81, -0.075), bend));
+rampPath.add(new T.CubicBezierCurve3(bend, new T.Vector3(0, 0.33, -0.245),
+  new T.Vector3(0, RADIUS, -0.42), new T.Vector3(0, RADIUS, -RAMP)));
+const rampLength = rampPath.getLength();
+const pushDistance = rampPath.curves[0].getLength();
 
 function buildRamp() {
   const ramp = new T.Group();
@@ -97,11 +104,14 @@ function buildRamp() {
   // Transparent polycarbonate between the two rails keeps the moving ball in sight.
   const bed = new T.MeshBasicMaterial({ color: 0x28668a, opacity: 0.35, transparent: true, depthWrite: false });
   const stripe = new T.MeshBasicMaterial({ color: lime });
-  const sections = Array.from({ length: 33 }, (_, i) => {
-    const p = path.getPointAt(i / 32), tangent = path.getTangentAt(i / 32);
+  const back = start.z + 0.115;
+  const sections = [h => new T.Vector2(-back, start.y - RADIUS + h)];
+  for (let i = 0; i <= 56; i++) {
+    const t = (pushDistance + (rampLength - pushDistance) * i / 56) / rampLength;
+    const p = rampPath.getPoint(t), tangent = rampPath.getTangent(t);
     // Offset along the surface normal, not straight down the vertical axis.
-    return h => new T.Vector2(-p.z - (h - RADIUS) * tangent.y, p.y - (h - RADIUS) * tangent.z);
-  });
+    sections.push(h => new T.Vector2(-p.z - (h - RADIUS) * tangent.y, p.y - (h - RADIUS) * tangent.z));
+  }
   function rail(x, width, base, top, material) {
     const profile = new T.Shape([
       ...sections.map(at => at(top)), ...sections.map(at => at(base)).reverse()
@@ -127,8 +137,9 @@ function buildRamp() {
     ramp.add(mesh);
     return mesh;
   }
-  // A short crossbar joins the rails just under the starting ball.
-  part(0, 1.105, 0.47, 0.274, 0.039, 0.076, graphite).rotation.x = -1.06;
+  // A solid, level support under the transparent starting tray.
+  part(0, start.y - RADIUS - 0.026, (back + lip.z) / 2, 0.205, 0.029, back - lip.z, graphite);
+  part(0, start.y - RADIUS, back - 0.009, 0.204, 0.032, 0.018, steel);
   // Telescopic support and cross-foot under the chute.
   part(0, 0.047, 0.27, 0.62, 0.055, 0.12, steel);
   part(0, 0.22, 0.27, 0.095, 0.38, 0.095, graphite);
@@ -138,6 +149,7 @@ function buildRamp() {
   for (const side of [-1, 1]) {
     part(side * 0.28, 0.041, 0.27, 0.094, 0.082, 0.28, graphite);
     part(side * 0.119, 0.672, 0.27, 0.042, 0.13, 0.064, graphite);
+    part(side * 0.119, 0.87, 0.218, 0.032, 0.36, 0.043, steel).rotation.x = -0.19;
     const hinge = new T.Mesh(new T.CylinderGeometry(0.048, 0.048, 0.066, 24), steel);
     hinge.rotation.z = Math.PI / 2;
     hinge.position.set(side * 0.12, 0.702, 0.25);
@@ -289,6 +301,8 @@ export function createView(canvas, marker) {
   contact.material.opacity = 0.66;
   ramp.add(contact);
   pivot.add(ramp, ball);
+  const hand = buildHand();
+  pivot.add(hand);
   scene.add(pivot);
   const halo = ring(0.52, 0.028, 0xffffff, 0.78);
   const pool = ring(0.5, 0.5, 0xffffff, 0.12);
@@ -419,7 +433,7 @@ export function createView(canvas, marker) {
     }
   }
 
-  function draw({ end, aim, top, ready, launch, follow }) {
+  function draw({ end, aim, top, ready, launch, follow, reach }) {
     display.visible = false;
     const camera = top ? overhead : main;
     const lift = follow * follow * (3 - 2 * follow);
@@ -431,13 +445,14 @@ export function createView(canvas, marker) {
     pivot.visible = !top;
     ball.visible = contact.visible = launch < 1;
     ball.material = materials[end.turn];
-    path.getPointAt(launch, ball.position);
+    rampPath.getPoint(launch, ball.position);
     ball.rotation.x = 0.48 - launch * rampLength / RADIUS;
-    const tangent = path.getTangentAt(launch, axis);
+    const tangent = rampPath.getTangent(launch, axis);
     contact.position.copy(ball.position);
     contact.position.y += tangent.z * (RADIUS - 0.003);
     contact.position.z -= tangent.y * (RADIUS - 0.003);
     contact.rotation.x = -Math.PI / 2 + Math.atan2(tangent.y, -tangent.z);
+    hand.pose(start, pushDistance, reach, launch * rampLength, pivot.rotation.y, end.turn);
     const assisted = ready && aim.mode === 'assisted';
     if (assisted) updateTactics ??= buildTactics(scene, sphere);
     const tactics = updateTactics?.(end, assisted ? aim : null);

@@ -18,9 +18,10 @@ const meter = $('meter');
 const settings = $('settings');
 const summary = $('summary');
 const canvas = $('court');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const config = {
   language: 'fr', opponent: 'cpu', mode: 'full', dwell: 0, sweep: 5,
-  reduced: matchMedia('(prefers-reduced-motion: reduce)').matches
+  reduced: reducedMotion.matches
 };
 try {
   const preference = localStorage.getItem('bocciaSpeed');
@@ -43,7 +44,7 @@ function updateMenu() {
 }
 
 const state = {
-  top: false, follow: 0, launch: 0, ready: false, aim: null, end: newEnd(1)
+  top: false, follow: 0, launch: 0, reach: null, ready: false, aim: null, end: newEnd(1)
 };
 let view;
 let scores = { red: 0, blue: 0 };
@@ -171,6 +172,7 @@ function enter(next) {
 
 function startTurn() {
   state.launch = 0;
+  state.reach = null;
   state.follow = 0;
   state.aim = isCpu() ? computerAim(state.end) : newShot(config.mode, state.end.jack);
   enter(isCpu() ? 'cpu' : 'ready');
@@ -183,6 +185,12 @@ function startEnd(number) {
 }
 
 function launch() {
+  if (state.top || reducedMotion.matches) return descend();
+  state.reach = 0;
+  enter('reach');
+}
+
+function descend() {
   // A quadratic descent exits at twice the mean speed. Limit the wait on very short throws.
   rampSeconds = Math.min(1.05, 2 * view.rampLength / releaseSpeed(state.aim));
   audio.release(rampSeconds);
@@ -245,6 +253,10 @@ function animate(dt) {
     case 'cpu':
       if (elapsed >= 1.35) launch();
       break;
+    case 'reach':
+      state.reach = Math.min(1, elapsed / 0.34);
+      if (state.reach === 1) descend();
+      break;
     case 'ramp':
       state.launch = Math.min(1, (elapsed / rampSeconds) ** 2);
       if (state.launch === 1) {
@@ -301,7 +313,7 @@ function tick(now) {
   const dt = previousTime ? Math.min(0.2, (now - previousTime) / 1000) : 0;
   previousTime = now;
   if (menu.hidden && !summary.open) {
-    if (['ramp', 'rolling', 'return'].includes(phase)) needsPaint = true;
+    if (['reach', 'ramp', 'rolling', 'return'].includes(phase)) needsPaint = true;
     animate(dt);
   }
   if (needsPaint) {
