@@ -264,6 +264,9 @@ export function createView(canvas, marker) {
   const scene = new T.Scene();
   buildArena(scene);
   const main = new T.PerspectiveCamera(55, 1, 0.03, 60);
+  const rampEye = new T.Vector3(), followEye = new T.Vector3();
+  const rampPitch = 0.446;
+  let followPitch;
   const overhead = new T.OrthographicCamera(-4, 4, 6, -6, 0.1, 50);
   overhead.position.set(0, 6, -4.6);
   overhead.up.set(0, 0, -1);
@@ -348,24 +351,32 @@ export function createView(canvas, marker) {
       closeup.updateProjectionMatrix();
       return;
     }
-    main.aspect = ratio;
     // Reserve the actual HUD height at each end of the overhead court.
     const upper = document.querySelector('.scoreboard').getBoundingClientRect().bottom + 12;
     const lower = document.getElementById('status').getBoundingClientRect().top - 12;
     const pixels = Math.max(1, lower - upper);
     const depth = Math.max(5.38 * h / pixels, 3.45 / ratio);
     overhead.position.z = -5 + (h - lower - upper) * depth / h;
-    // Keep the ends of the sweep visible on a portrait display.
-    const portraitFov = T.MathUtils.radToDeg(2 * Math.atan(0.424 / ratio));
-    main.fov = Math.max(portraitFov, 55 + Math.max(0, 0.69 - pixels / h) * 78);
-    main.setViewOffset(w, h, 0, (h - lower - upper) * 0.10, w, h);
-    main.updateProjectionMatrix();
     overhead.left = -depth * ratio;
     overhead.right = depth * ratio;
     overhead.top = depth;
     overhead.bottom = -depth;
     overhead.updateProjectionMatrix();
     overhead.updateMatrixWorld();
+
+    // Sit next to the left rail, backing up slightly on narrow screens for the sweep.
+    const wide = T.MathUtils.smoothstep(ratio, 0.78, 1.55);
+    const narrow = Math.max(0, 0.8 - ratio);
+    rampEye.set(-0.25 - 0.17 * wide, 1.96 - 0.19 * wide, 2.48 - 0.42 * wide);
+    followEye.set(rampEye.x, 4.05 + narrow * 1.95, 3.25);
+    followPitch = 0.617 + narrow * 0.36;
+    const portraitFov = T.MathUtils.radToDeg(2 * Math.atan(0.44 / ratio));
+    main.fov = Math.max(portraitFov, 56 + Math.max(0, 0.69 - pixels / h) * 78);
+    // Shift the lens to centre the 5 m cross. Keeping the heading parallel
+    // to the sidelines makes the transverse lines level throughout the shot.
+    const focal = h / (2 * Math.tan(T.MathUtils.degToRad(main.fov) / 2));
+    const crossDepth = (rampEye.z + 5) * Math.cos(rampPitch) + rampEye.y * Math.sin(rampPitch);
+    main.setViewOffset(w, h, -rampEye.x * focal / crossDepth, 0, w, h);
   }
   resize();
 
@@ -411,12 +422,9 @@ export function createView(canvas, marker) {
   function draw({ end, aim, top, ready, launch, follow }) {
     display.visible = false;
     const camera = top ? overhead : main;
-    const narrow = Math.max(0, 0.8 - main.aspect);
-    // Sit alongside the chute. Move towards the centre as the shot rolls.
     const lift = follow * follow * (3 - 2 * follow);
-    const side = Math.min(2.02, Math.max(0.72, main.aspect * 1.17)) * (1 - lift * 0.72);
-    main.position.set(-side, 1.95 + narrow * 1.95 + lift * 2.1, 3.25);
-    main.rotation.set(-0.397 - narrow * 0.36 - lift * 0.22, -Math.atan2(side, 5.58), 0, 'YXZ');
+    main.position.lerpVectors(rampEye, followEye, lift);
+    main.rotation.x = -T.MathUtils.lerp(rampPitch, followPitch, lift);
     main.updateMatrixWorld();
     syncBalls(end.balls);
     pivot.rotation.y = -aim.angle * Math.PI / 180;

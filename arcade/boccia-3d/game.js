@@ -427,6 +427,7 @@ document.addEventListener('keydown', event => {
 
 $('view').onclick = () => {
   state.top = !state.top;
+  $('hud').classList.toggle('overhead', state.top);
   label($('view'), t(state.top ? 'ramp' : 'top'));
   render();
 };
