@@ -52,10 +52,14 @@ export function newEnd(number) {
   };
 }
 
+export function releaseSpeed(aim) {
+  return Math.sqrt(2 * FRICTION * rollDistance(aim.power));
+}
+
 export function release(end, aim) {
   const start = position(aim.angle, RAMP);
   const heading = aim.angle * Math.PI / 180;
-  const speed = Math.sqrt(2 * FRICTION * rollDistance(aim.power));
+  const speed = releaseSpeed(aim);
   const shot = ball(end.turn, start.x, start.z);
   shot.vx = Math.sin(heading) * speed;
   shot.vz = Math.cos(heading) * speed;

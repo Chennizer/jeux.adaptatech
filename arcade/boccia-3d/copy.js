@@ -37,7 +37,7 @@ const copy = {
   local: ['2 joueurs', '2 players', '2人'],
   gaze: ['Fixation du regard', 'Gaze dwell', '視線の注視時間'],
   off: ['Désactivée', 'Off', 'オフ'],
-  sweep: ['Balayage de base', 'Base sweep time', '基本の移動時間'],
+  sweep: ['Vitesse de balayage', 'Sweep speed', 'スキャン速度'],
   language: ['Langue', 'Language', '言語'],
   reduce: ['Caméra fixe', 'Fixed camera', 'カメラを固定'],
   start: ['Rejouer', 'Play again', 'もう一度'],

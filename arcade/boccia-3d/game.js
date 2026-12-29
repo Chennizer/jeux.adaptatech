@@ -1,8 +1,9 @@
 import {
-  ENDS, BALLS, STEP, distance,
+  ENDS, BALLS, STEP, distance, releaseSpeed,
   newEnd, release, step, measure, nextTeam, computerAim
 } from './match.js';
-import { isScanning, newShot, press, place, sweep, turnShortcut } from './controls.js';
+import { isScanning, legSeconds, newShot, press, place, sweep, sweepSeconds, turnShortcut } from './controls.js';
+import { createAudio } from './audio.js';
 import { translate } from './copy.js';
 
 const $ = id => document.getElementById(id);
@@ -12,8 +13,7 @@ const start = $('control-panel-start-button');
 const menu = $('menu');
 const action = $('launch');
 const steps = Array.from(action.querySelectorAll('[data-step]'));
-const actionLabel = action.querySelector('span');
-const keycap = action.querySelector('kbd');
+const speed = $('speed');
 const meter = $('meter');
 const settings = $('settings');
 const summary = $('summary');
@@ -23,6 +23,8 @@ const config = {
   reduced: matchMedia('(prefers-reduced-motion: reduce)').matches
 };
 try {
+  const preference = localStorage.getItem('bocciaSpeed');
+  if (preference !== null) speed.value = preference;
   const saved = localStorage.getItem('siteLanguage');
   if (['fr', 'en', 'ja'].includes(saved)) config.language = saved;
 } catch { /* Private browsing can disable storage. */ }
@@ -35,6 +37,9 @@ function updateMenu() {
   for (const button of modes) button.setAttribute('aria-pressed', button.dataset.mode === selectedMode);
   for (const button of opponents) button.setAttribute('aria-pressed', button.dataset.opponent === selectedOpponent);
   $('mode-description').textContent = t(selectedMode + 'Help');
+  $('mode-description').classList.toggle('assistive', selectedMode !== 'assisted');
+  $('speed-control').hidden = selectedMode === 'assisted';
+  updateSpeed();
 }
 
 const state = {
@@ -44,31 +49,30 @@ let view;
 let scores = { red: 0, blue: 0 };
 let phase, elapsed, shot, accumulator, pendingTeam;
 let previousTime, frame, needsPaint;
-let sound = true, audio;
+const audio = createAudio();
+let sound = true, rampSeconds;
 let dragging = false;
 const isCpu = () => config.opponent === 'cpu' && state.end.turn === 'blue';
 const player = team => t(config.opponent === 'cpu' ? (team === 'red' ? 'you' : 'cpu') : team);
 
-function unlockAudio() {
-  if (!sound || !window.AudioContext) return;
-  audio ??= new AudioContext();
-  if (audio.state === 'suspended') audio.resume();
+document.addEventListener('pointerdown', audio.unlock);
+document.addEventListener('keydown', audio.unlock);
+
+// Preserve the current angle or power when changing speed during a pause.
+function updateSpeed() {
+  const value = speed.valueAsNumber;
+  const duration = sweepSeconds(value);
+  if (state.ready && isScanning(state.aim)) elapsed *= duration / config.sweep;
+  config.sweep = duration;
+  const seconds = legSeconds(selectedMode, duration);
+  const formatter = new Intl.NumberFormat(config.language, { maximumFractionDigits: 1 });
+  speed.setAttribute('aria-valuetext', formatter.format(seconds) + ' s');
+  speed.style.setProperty('--speed', value + '%');
 }
-function tone(frequency, duration, volume = 0.08, drop = 0.85) {
-  if (!sound || audio?.state !== 'running') return;
-  const osc = audio.createOscillator();
-  const gain = audio.createGain();
-  const now = audio.currentTime;
-  osc.frequency.setValueAtTime(frequency, now);
-  osc.frequency.exponentialRampToValueAtTime(frequency * drop, now + duration);
-  gain.gain.setValueAtTime(volume, now);
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-  osc.connect(gain).connect(audio.destination);
-  osc.start(now);
-  osc.stop(now + duration);
-}
-document.addEventListener('pointerdown', unlockAudio);
-document.addEventListener('keydown', unlockAudio);
+speed.oninput = updateSpeed;
+speed.onchange = () => {
+  try { localStorage.setItem('bocciaSpeed', speed.value); } catch { /* Storage may be disabled. */ }
+};
 
 function label(button, text) {
   button.title = text;
@@ -114,16 +118,12 @@ function updateMeter(aim) {
 function showAction(stage, team) {
   const shortcut = turnShortcut(config.opponent, team);
   action.setAttribute('aria-keyshortcuts', shortcut);
-  action.dataset.team = config.opponent === 'local' ? team : '';
-  keycap.textContent = t(shortcut === 'Enter' ? 'enter' : 'space');
-  keycap.hidden = stage === 'place';
-  actionLabel.textContent = t(stage);
+  action.setAttribute('aria-label', t(stage));
   const active = steps.findIndex(el => el.dataset.step === stage);
   steps.forEach((el, index) => {
     el.classList.toggle('current', index === active);
     el.classList.toggle('done', index < active);
   });
-  steps[active].append(actionLabel, keycap);
 }
 
 function updateStatus() {
@@ -143,14 +143,16 @@ function updateStatus() {
   if (ready) {
     showAction(stage, end.turn);
     message = player(end.turn) + '. ' + t(stage);
-    if (!keycap.hidden) message += '. ' + keycap.textContent;
+    if (stage !== 'place') message += '. ' + t(turnShortcut(config.opponent, end.turn) === 'Enter' ? 'enter' : 'space');
     const { nearest } = measure(end);
     const distances = ['red', 'blue'].filter(team => Number.isFinite(nearest[team]))
       .map(team => player(team) + ' ' + Math.round(nearest[team] * 100) + ' cm');
     if (distances.length) message += '. ' + t('distance') + ' ' + distances.join(', ');
   } else if (settled) {
-    message = end.balls.includes(shot) ? Math.round(distance(shot, end.jack) * 100) + ' cm' : t('out');
-    feedback.textContent = message;
+    const onCourt = end.balls.includes(shot);
+    message = onCourt ? Math.round(distance(shot, end.jack) * 100) + ' cm' : t('out');
+    feedback.classList.toggle('out', !onCourt);
+    feedback.querySelector('span').textContent = onCourt ? message : '';
   }
   $('announcement').textContent = message;
   canvas.classList.toggle('selecting', ready && config.mode === 'assisted');
@@ -181,7 +183,9 @@ function startEnd(number) {
 }
 
 function launch() {
-  tone(190, 0.21, 0.08, 0.38);
+  // A quadratic descent exits at twice the mean speed. Limit the wait on very short throws.
+  rampSeconds = Math.min(1.05, 2 * view.rampLength / releaseSpeed(state.aim));
+  audio.release(rampSeconds);
   enter('ramp');
 }
 
@@ -200,8 +204,7 @@ function finishEnd() {
   $('next').textContent = t(final ? 'start' : 'next');
   enter('summary');
   summary.showModal();
-  tone(440, 0.45);
-  tone(659, 0.45, 0.04);
+  audio.finish();
 }
 
 $('next').onclick = () => {
@@ -218,12 +221,13 @@ $('back').onclick = () => {
 
 function switchPress() {
   if (!menu.hidden || !state.ready || settings.open || summary.open || action.disabled) return;
+  const locked = state.aim.stage;
   press(state.aim);
   if (state.aim.stage === 'launch') return launch();
   elapsed = 0;
   previousTime = undefined;
   resetDwell();
-  tone(state.aim.stage === 'power' ? 360 : 520, 0.13);
+  audio.lock(locked);
   updateStatus();
   render();
 }
@@ -242,9 +246,10 @@ function animate(dt) {
       if (elapsed >= 1.35) launch();
       break;
     case 'ramp':
-      state.launch = Math.min(1, (elapsed / 0.38) ** 2);
+      state.launch = Math.min(1, (elapsed / rampSeconds) ** 2);
       if (state.launch === 1) {
         shot = release(state.end, state.aim);
+        audio.land(Math.hypot(shot.vx, shot.vz));
         accumulator = 0;
         enter('rolling');
       }
@@ -255,12 +260,18 @@ function animate(dt) {
       while (accumulator >= STEP) {
         const { impact, moving } = step(state.end);
         accumulator -= STEP;
-        if (impact > 0.4) tone(245, 0.14, Math.min(0.17, impact * 0.04), 0.36);
+        if (impact > 0.25) audio.impact(impact);
         if (!moving) {
+          audio.settle();
           pendingTeam = nextTeam(state.end);
           enter('settled');
           break;
         }
+      }
+      if (phase === 'rolling') {
+        let fastest = 0;
+        for (const b of state.end.balls) fastest = Math.max(fastest, Math.hypot(b.vx, b.vz));
+        audio.roll(fastest);
       }
       break;
     }
@@ -305,6 +316,7 @@ function tick(now) {
 }
 
 function setMenu(open) {
+  if (open) audio.pause();
   resetDwell();
   previousTime = undefined;
   dragging = false;
@@ -358,7 +370,10 @@ function aim(point, lock = true) {
   if (!menu.hidden || !state.ready || config.mode !== 'assisted') return;
   const stage = state.aim.stage;
   if (!place(state.aim, point, lock)) return;
-  if (state.aim.stage !== stage) updateStatus();
+  if (state.aim.stage !== stage) {
+    audio.lock('aim');
+    updateStatus();
+  }
   render();
 }
 canvas.onpointerdown = event => {
@@ -385,6 +400,7 @@ document.addEventListener('keydown', event => {
     else resume();
     return;
   }
+  if (event.target === speed && !activation) return;
   if (!menu.hidden && event.key.startsWith('Arrow')) {
     event.preventDefault();
     const group = opponents.includes(event.target) ? opponents : modes;
@@ -418,7 +434,7 @@ $('sound').onclick = () => {
   sound = !sound;
   $('sound').setAttribute('aria-pressed', String(sound));
   $('sound').querySelector('use').setAttribute('href', sound ? '#audio' : '#mute');
-  if (sound) { unlockAudio(); tone(440, 0.2); }
+  audio.setEnabled(sound);
 };
 $('sound').setAttribute('aria-pressed', 'true');
 $('fullscreen').hidden = !document.fullscreenEnabled;
@@ -438,7 +454,6 @@ $('options').onclick = () => {
   resetDwell();
   for (const id of ['language', 'dwell']) $(id).value = config[id];
   $('reduce').checked = config.reduced;
-  $('speed').value = config.sweep;
   settings.showModal();
 };
 $('close-settings').onclick = () => settings.close();
@@ -446,7 +461,6 @@ $('setup').onsubmit = event => {
   event.preventDefault();
   config.language = $('language').value;
   config.dwell = +$('dwell').value;
-  config.sweep = +$('speed').value;
   config.reduced = $('reduce').checked;
   translateUI();
   settings.close();
@@ -513,6 +527,7 @@ document.addEventListener('pointercancel', resetDwell);
 document.documentElement.addEventListener('pointerleave', resetDwell);
 window.addEventListener('blur', resetDwell);
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden) audio.pause();
   resetDwell();
   previousTime = undefined;
   render();

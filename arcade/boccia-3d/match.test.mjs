@@ -1,7 +1,7 @@
 // Run with node --test arcade/boccia-3d/match.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newShot, isScanning, sweep, place, press, turnShortcut } from './controls.js';
+import { newShot, isScanning, sweep, sweepSeconds, place, press, turnShortcut } from './controls.js';
 import {
   BALLS, ENDS, MAX_ANGLE, MIN_POWER, RADIUS, aimAt, distance, measure, newEnd,
   nextTeam, previewShot, release, scoringRadius, step, target
@@ -81,6 +81,25 @@ test('equally close sides both score, and the opening side alternates', () => {
     roll(end, aimAt(0.5, 6));
     assert.equal(measure(end).red, 1);
     assert.equal(measure(end).blue, 1);
+  }
+});
+
+test('the slider controls aim and power together and keeps one press at half speed', () => {
+  assert.equal(sweepSeconds(0), 18);
+  assert.equal(sweepSeconds(50), 5);
+  assert.ok(sweepSeconds(100) < sweepSeconds(50));
+  const { jack } = newEnd(1);
+  for (const value of [0, 50, 100]) {
+    const seconds = sweepSeconds(value);
+    const full = newShot('full', jack);
+    sweep(full, seconds, seconds);
+    assert.equal(full.angle, full.arc);
+    press(full);
+    sweep(full, seconds, seconds);
+    assert.equal(full.power, 100);
+    const single = newShot('single', jack);
+    sweep(single, seconds, seconds);
+    assert.equal(single.angle, 0);
   }
 });
 

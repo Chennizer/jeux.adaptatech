@@ -21,9 +21,18 @@ export function isScanning(shot) {
   return shot.stage === 'aim' || shot.stage === 'power';
 }
 
-// One leg of the sweep takes the configured duration, in seconds.
+// The centre of the slider keeps the original five-second sweep. Equal
+// changes on the track produce the same relative change in speed.
+export function sweepSeconds(value) {
+  return 5 * (18 / 5) ** (1 - value / 50);
+}
+
+export function legSeconds(mode, duration) {
+  return mode === 'single' ? duration * 2 : duration;
+}
+
 export function sweep(shot, seconds, duration) {
-  const leg = shot.mode === 'single' ? duration * 2 : duration;
+  const leg = legSeconds(shot.mode, duration);
   const fraction = 1 - Math.abs(1 - (seconds / leg) % 2);
   if (shot.stage === 'aim') shot.angle = shot.arc * (2 * fraction - 1);
   if (shot.stage === 'power') shot.power = MIN_POWER + (100 - MIN_POWER) * fraction;
