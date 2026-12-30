@@ -1,17 +1,21 @@
 import {
-  ENDS, BALLS, STEP, distance, releaseSpeed,
-  newEnd, release, step, measure, nextTeam, computerAim
+  ENDS, BALLS, COMPETITION_ENDS, COMPETITION_BALLS, STEP, distance, releaseSpeed,
+  newEnd, release, step, measure, nextTeam, scoreEnd, scoringBalls
 } from './match.js';
-import { isScanning, legSeconds, newShot, press, place, sweep, sweepSeconds, turnShortcut } from './controls.js';
+import { chooseAim } from './opponent.js';
+import { isScanning, legSeconds, newShot, press, place, sweep, sweepSeconds, turnShortcut, usesPointer } from './controls.js';
 import { createAudio } from './audio.js';
 import { translate } from './copy.js';
 
 const $ = id => document.getElementById(id);
-const modes = Array.from(document.querySelectorAll('[data-mode]'));
-const opponents = Array.from(document.querySelectorAll('[data-opponent]'));
+const options = {
+  opponent: 'cpu', level: 'intermediate', format: 'quick', mode: 'full'
+};
+const choices = Object.keys(options).map(key => [key, Array.from(document.querySelectorAll('[data-' + key + ']'))]);
 const start = $('control-panel-start-button');
 const menu = $('menu');
 const action = $('launch');
+const powers = Array.from($('powers').children);
 const steps = Array.from(action.querySelectorAll('[data-step]'));
 const speed = $('speed');
 const meter = $('meter');
@@ -19,7 +23,7 @@ const settings = $('settings');
 const summary = $('summary');
 const canvas = $('court');
 const config = {
-  language: 'fr', opponent: 'cpu', mode: 'full', dwell: 0, sweep: 5,
+  ...options, language: 'fr', dwell: 0, sweep: 5,
   reduced: matchMedia('(prefers-reduced-motion: reduce)').matches
 };
 try {
@@ -29,25 +33,24 @@ try {
   if (['fr', 'en', 'ja'].includes(saved)) config.language = saved;
 } catch { /* Private browsing can disable storage. */ }
 const t = key => translate(config.language, key);
-// Editing the menu between throws must leave a paused match intact.
-let selectedMode = config.mode;
-let selectedOpponent = config.opponent;
 
 function updateMenu() {
-  for (const button of modes) button.setAttribute('aria-pressed', button.dataset.mode === selectedMode);
-  for (const button of opponents) button.setAttribute('aria-pressed', button.dataset.opponent === selectedOpponent);
-  $('mode-description').textContent = t(selectedMode + 'Help');
-  $('mode-description').classList.toggle('assistive', selectedMode !== 'assisted');
-  $('speed-control').hidden = selectedMode === 'assisted';
+  for (const [key, buttons] of choices) {
+    for (const button of buttons) button.setAttribute('aria-pressed', button.dataset[key] === options[key]);
+  }
+  $('levels').hidden = options.opponent !== 'cpu';
+  $('mode-description').textContent = t(options.mode + 'Help');
+  $('mode-description').classList.toggle('assistive', !usesPointer(options.mode));
+  $('speed-control').hidden = options.mode === 'assisted';
   updateSpeed();
 }
 
 const state = {
-  top: false, follow: 0, launch: 0, ready: false, aim: null, end: newEnd(1)
+  top: false, follow: 0, launch: 0, ready: false, aim: null, end: newEnd(1), review: null
 };
 let view;
 let scores = { red: 0, blue: 0 };
-let phase, elapsed, shot, accumulator, pendingTeam;
+let phase, elapsed, shot, accumulator, pendingTeam, tieStarter, nextEnd;
 let previousTime, frame, needsPaint;
 const audio = createAudio();
 let sound = true, rampSeconds;
@@ -64,7 +67,7 @@ function updateSpeed() {
   const duration = sweepSeconds(value);
   if (state.ready && isScanning(state.aim)) elapsed *= duration / config.sweep;
   config.sweep = duration;
-  const seconds = legSeconds(selectedMode, duration);
+  const seconds = legSeconds(options.mode, duration);
   const formatter = new Intl.NumberFormat(config.language, { maximumFractionDigits: 1 });
   speed.setAttribute('aria-valuetext', formatter.format(seconds) + ' s');
   speed.style.setProperty('--speed', value + '%');
@@ -90,19 +93,25 @@ function translateUI() {
 
 function scoreboard() {
   const end = state.end;
-  $('round').textContent = end.number + '/' + ENDS;
-  $('round').setAttribute('aria-label', t('end') + ' ' + $('round').textContent);
+  const ends = end.competitive ? COMPETITION_ENDS : ENDS;
+  const count = end.competitive ? COMPETITION_BALLS : BALLS;
+  const round = $('round');
+  round.textContent = end.tiebreak ? '+' + (end.number - ends) : end.number + '/' + ends;
+  round.classList.toggle('jack', end.throwingJack);
+  round.setAttribute('aria-label', t(end.tiebreak ? 'tiebreak' : 'end') + ' ' + round.textContent +
+    (end.throwingJack ? '. ' + t('jack') : ''));
   $('blue-icon').setAttribute('href', config.opponent === 'cpu' ? '#bot' : '#person');
   for (const team of ['red', 'blue']) {
     const score = $(team + '-score');
-    score.textContent = scores[team];
-    score.parentElement.classList.toggle('active', end.turn === team);
-    score.parentElement.setAttribute('aria-label', player(team) + ' ' + scores[team]);
+    const added = phase === 'review' && !end.tiebreak ? state.review[team] : 0;
+    score.textContent = scores[team] + added;
+    score.parentElement.classList.toggle('active', !state.review && end.turn === team);
+    score.parentElement.setAttribute('aria-label', player(team) + ' ' + score.textContent);
     const balls = $(team + '-left');
     balls.replaceChildren();
     balls.setAttribute('role', 'img');
     balls.setAttribute('aria-label', t('remaining') + ' ' + end.left[team]);
-    for (let i = 0; i < BALLS; i++) {
+    for (let i = 0; i < count; i++) {
       const dot = document.createElement('i');
       dot.classList.toggle('used', i >= end.left[team]);
       balls.append(dot);
@@ -126,23 +135,39 @@ function showAction(stage, team) {
   });
 }
 
+function showPower() {
+  const { choice } = state.aim;
+  powers.forEach((button, i) => button.setAttribute('aria-pressed', choice === i));
+  $('announcement').textContent = player(state.end.turn) + '. ' + t('power') + '. ' + powers[choice].getAttribute('aria-label');
+}
+
 function updateStatus() {
   const { end, aim, ready } = state;
   const stage = aim.stage === 'aim' && config.mode === 'single' ? 'throw' : aim.stage;
   const feedback = $('feedback');
   const settled = phase === 'settled' || phase === 'return';
+  const picking = ready && aim.mode === 'tactical' && stage === 'power';
+  $('powers').hidden = !picking;
+  $('retry').hidden = !(ready && aim.mode === 'tactical' && stage === 'throw');
+  if (!$('retry').hidden) {
+    $('retry').dataset.choice = aim.choice;
+    label($('retry'), powers[aim.choice].getAttribute('aria-label') + '. ' + t('retry'));
+  }
+  $('counting').hidden = phase !== 'review';
+  $('status').classList.toggle('review', !!state.review);
+  $('view').disabled = !!state.review;
   meter.hidden = !ready || config.mode !== 'full' || !isScanning(aim);
   if (!meter.hidden) {
     meter.dataset.stage = stage;
     updateMeter(aim);
   }
-  action.hidden = !ready;
+  action.hidden = !ready || picking;
   action.disabled = !ready || stage === 'place';
   feedback.hidden = !settled;
   let message = t(phase === 'cpu' ? 'thinking' : 'rolling');
   if (ready) {
     showAction(stage, end.turn);
-    message = player(end.turn) + '. ' + t(stage);
+    message = player(end.turn) + '. ' + (end.throwingJack ? t('jack') + '. ' : '') + t(stage);
     if (stage !== 'place') message += '. ' + t(turnShortcut(config.opponent, end.turn) === 'Enter' ? 'enter' : 'space');
     const { nearest } = measure(end);
     const distances = ['red', 'blue'].filter(team => Number.isFinite(nearest[team]))
@@ -150,12 +175,15 @@ function updateStatus() {
     if (distances.length) message += '. ' + t('distance') + ' ' + distances.join(', ');
   } else if (settled) {
     const onCourt = end.balls.includes(shot);
-    message = onCourt ? Math.round(distance(shot, end.jack) * 100) + ' cm' : t('out');
+    const white = shot.team === 'white';
+    message = !onCourt ? t('out') : white ? t('valid') : Math.round(distance(shot, end.jack) * 100) + ' cm';
     feedback.classList.toggle('out', !onCourt);
-    feedback.querySelector('span').textContent = onCourt ? message : '';
+    feedback.querySelector('span').textContent = onCourt ? (white ? '✓' : message) : '';
   }
-  $('announcement').textContent = message;
-  canvas.classList.toggle('selecting', ready && config.mode === 'assisted');
+  if (phase === 'review') showCount();
+  else if (picking) showPower();
+  else $('announcement').textContent = message;
+  canvas.classList.toggle('selecting', ready && usesPointer(config.mode));
 }
 
 function enter(next) {
@@ -172,14 +200,17 @@ function enter(next) {
 function startTurn() {
   state.launch = 0;
   state.follow = 0;
-  state.aim = isCpu() ? computerAim(state.end) : newShot(config.mode, state.end.jack);
+  state.aim = isCpu() ? chooseAim(state.end, config.level) : newShot(config.mode, state.end.jack);
   enter(isCpu() ? 'cpu' : 'ready');
 }
 
 function startEnd(number) {
   if (number === 1) scores = { red: 0, blue: 0 };
-  state.end = newEnd(number);
+  if (number === COMPETITION_ENDS + 1) tieStarter = Math.random() < 0.5 ? 'red' : 'blue';
+  state.review = null;
+  state.end = newEnd(number, config.format === 'competitive', tieStarter);
   startTurn();
+  view.resize();
 }
 
 function launch() {
@@ -189,19 +220,53 @@ function launch() {
   enter('ramp');
 }
 
+function showCount() {
+  const { red, blue } = state.review;
+  $('count-red').textContent = red;
+  $('count-blue').textContent = blue;
+  $('announcement').textContent = t('counting') + '. ' + player('red') + ' ' + red + '. ' + player('blue') + ' ' + blue;
+}
+
+function beginCount() {
+  state.review = { balls: scoringBalls(state.end), count: 0, progress: config.reduced ? 1 : 0, red: 0, blue: 0 };
+  enter('review');
+}
+
+function advanceCount() {
+  const review = state.review;
+  const zoom = config.reduced ? 0 : 0.65;
+  if (review.progress < 1) {
+    review.progress = zoom ? Math.min(1, elapsed / zoom) : 1;
+    needsPaint = true;
+  }
+  const countAt = zoom + 0.3 + review.count * 0.68;
+  if (review.count < review.balls.length && elapsed >= countAt) {
+    const ball = review.balls[review.count++];
+    review[ball.team]++;
+    needsPaint = true;
+    audio.lock('aim');
+    showCount();
+    scoreboard();
+  } else if (elapsed >= countAt + 1.5) {
+    finishEnd();
+  }
+}
+
 function finishEnd() {
-  const result = measure(state.end);
-  scores.red += result.red;
-  scores.blue += result.blue;
-  const final = state.end.number === ENDS;
-  const tally = final ? scores : result;
+  if (phase !== 'review') return;
+  const { scores: total, result, final, winner } = scoreEnd(state.end, scores);
+  scores = total;
+  nextEnd = final ? 1 : state.end.number + 1;
+  const tiebreak = nextEnd > COMPETITION_ENDS;
+  const leader = final ? winner : result.red === result.blue ? null : result.red > result.blue ? 'red' : 'blue';
   const cpu = config.opponent === 'cpu';
-  let winner = 'draw';
-  if (tally.red > tally.blue) winner = cpu ? 'win' : 'redWins';
-  if (tally.red < tally.blue) winner = cpu ? 'lose' : 'blueWins';
-  $('winner').textContent = t(winner);
-  $('end-score').textContent = player('red') + ' ' + tally.red + ' – ' + tally.blue + ' ' + player('blue');
-  $('next').textContent = t(final ? 'start' : 'next');
+  const titles = cpu ? { red: 'win', blue: 'lose' } : { red: 'redWins', blue: 'blueWins' };
+  $('winner').textContent = t(tiebreak || !leader ? 'draw' : titles[leader]);
+  const shown = final || tiebreak ? scores : result;
+  $('end-score').textContent = player('red') + ' ' + shown.red + ' – ' + shown.blue + ' ' + player('blue');
+  $('tiebreak-score').hidden = !state.end.tiebreak;
+  $('tiebreak-score').textContent = t('tiebreak') + ' · ' + result.red + ' – ' + result.blue;
+  $('next').textContent = t(final ? 'start' : tiebreak ? 'tiebreak' : 'next');
   enter('summary');
   summary.showModal();
   audio.finish();
@@ -210,8 +275,9 @@ function finishEnd() {
 $('next').onclick = () => {
   summary.close();
   $('game').focus();
-  startEnd(state.end.number % ENDS + 1);
+  startEnd(nextEnd);
 };
+$('skip-count').onclick = finishEnd;
 summary.oncancel = event => event.preventDefault();
 $('back').onclick = () => {
   summary.close();
@@ -219,10 +285,12 @@ $('back').onclick = () => {
   showMenu();
 };
 
-function switchPress() {
-  if (!menu.hidden || !state.ready || settings.open || summary.open || action.disabled) return;
+function switchPress(choice) {
+  if (!menu.hidden || settings.open || summary.open) return;
+  if (phase === 'review') return finishEnd();
+  if (!state.ready || action.disabled) return;
   const locked = state.aim.stage;
-  press(state.aim);
+  press(state.aim, choice);
   if (state.aim.stage === 'launch') return launch();
   elapsed = 0;
   previousTime = undefined;
@@ -237,7 +305,12 @@ function animate(dt) {
   switch (phase) {
     case 'ready':
       if (isScanning(state.aim)) {
+        const previous = state.aim.choice;
         sweep(state.aim, elapsed, config.sweep);
+        if (state.aim.mode === 'tactical') {
+          if (state.aim.choice === previous) break;
+          showPower();
+        }
         if (!meter.hidden) updateMeter(state.aim);
         needsPaint = true;
       }
@@ -277,7 +350,7 @@ function animate(dt) {
     }
     case 'settled':
       if (elapsed > 1.35) {
-        if (!pendingTeam) finishEnd();
+        if (!pendingTeam) beginCount();
         else enter('return');
       }
       break;
@@ -287,6 +360,9 @@ function animate(dt) {
         state.end.turn = pendingTeam;
         startTurn();
       }
+      break;
+    case 'review':
+      advanceCount();
       break;
   }
 }
@@ -330,8 +406,8 @@ function setMenu(open) {
 }
 
 function showMenu() {
-  selectedMode = config.mode;
-  selectedOpponent = config.opponent;
+  // Keep draft menu choices separate from the paused match.
+  for (const [key] of choices) options[key] = config[key];
   updateMenu();
   $('resume').hidden = !phase;
   setMenu(true);
@@ -344,48 +420,51 @@ function resume() {
   updateStatus();
 }
 
-for (const button of modes) {
-  button.onclick = () => {
-    selectedMode = button.dataset.mode;
-    updateMenu();
-  };
-}
-for (const button of opponents) {
-  button.onclick = () => {
-    selectedOpponent = button.dataset.opponent;
-    updateMenu();
-  };
+for (const [key, buttons] of choices) {
+  for (const button of buttons) {
+    button.onclick = () => {
+      options[key] = button.dataset[key];
+      updateMenu();
+    };
+  }
 }
 start.onclick = () => {
-  config.mode = selectedMode;
-  config.opponent = selectedOpponent;
+  Object.assign(config, options);
   setMenu(false);
   startEnd(1);
 };
 $('home').onclick = showMenu;
 $('resume').onclick = resume;
-action.onclick = switchPress;
+action.onclick = () => switchPress();
+powers.forEach((button, i) => button.onclick = () => switchPress(i));
+$('retry').onclick = () => {
+  state.aim.stage = 'power';
+  sweep(state.aim, 0, config.sweep);
+  enter('ready');
+};
 
 function aim(point, lock = true) {
-  if (!menu.hidden || !state.ready || config.mode !== 'assisted') return;
+  if (!menu.hidden || !state.ready || !usesPointer(config.mode)) return;
   const stage = state.aim.stage;
   if (!place(state.aim, point, lock)) return;
-  if (state.aim.stage !== stage) {
-    audio.lock('aim');
+  if (lock) {
+    elapsed = 0;
+    previousTime = undefined;
+    if (state.aim.stage !== stage) audio.lock('aim');
     updateStatus();
   }
   render();
 }
 canvas.onpointerdown = event => {
-  if (!menu.hidden || event.button !== 0 || !state.ready || config.mode !== 'assisted') return;
+  if (!menu.hidden || event.button !== 0 || !state.ready || !usesPointer(config.mode)) return;
   dragging = true;
   canvas.setPointerCapture(event.pointerId);
   aim(view.aimPoint(event.clientX, event.clientY, state.top));
 };
 canvas.onlostpointercapture = () => dragging = false;
 canvas.onpointermove = event => {
-  if (!menu.hidden || !state.ready || config.mode !== 'assisted') return;
-  if (!dragging && (event.pointerType === 'touch' || state.aim.stage === 'throw')) return;
+  if (!menu.hidden || !state.ready || !usesPointer(config.mode)) return;
+  if (!dragging && (event.pointerType === 'touch' || state.aim.stage !== 'place')) return;
   aim(view.aimPoint(event.clientX, event.clientY, state.top), dragging);
 };
 
@@ -403,7 +482,8 @@ document.addEventListener('keydown', event => {
   if (event.target === speed && !activation) return;
   if (!menu.hidden && event.key.startsWith('Arrow')) {
     event.preventDefault();
-    const group = opponents.includes(event.target) ? opponents : modes;
+    const group = choices.find(([, buttons]) => buttons.includes(event.target))?.[1] ??
+      Array.from($('modes').children);
     const current = group.indexOf(document.activeElement);
     const delta = ['ArrowDown', 'ArrowRight'].includes(event.key) ? 1 : -1;
     const button = group[current < 0 ? 0 : (current + delta + group.length) % group.length];
@@ -414,13 +494,15 @@ document.addEventListener('keydown', event => {
   if (!activation) return;
   // Tab can focus a choice before it is selected. Let the first press select it.
   const focused = event.target.closest('button');
-  if (focused && focused !== action &&
-      !focused.matches('[data-mode][aria-pressed="true"], [data-opponent][aria-pressed="true"]')) return;
+  // Keyboard activation of a focused power or retry button is still a player input.
+  const activeKey = turnShortcut(config.opponent, state.end.turn).split(' ').includes(key);
+  if (menu.hidden && !activeKey && focused?.matches('#powers button, #retry')) return event.preventDefault();
+  if (focused && focused !== action && !focused.matches('.mode-options [aria-pressed="true"]')) return;
   event.preventDefault();
   if (!menu.hidden) {
-    if (phase && selectedMode === config.mode && selectedOpponent === config.opponent) resume();
+    if (phase && choices.every(([key]) => options[key] === config[key])) resume();
     else start.click();
-  } else if (turnShortcut(config.opponent, state.end.turn).split(' ').includes(key)) {
+  } else if (phase === 'review' || activeKey) {
     switchPress();
   }
 });
@@ -491,8 +573,8 @@ document.addEventListener('pointermove', event => {
       (element !== canvas || Math.hypot(x - dwelling.x, y - dwelling.y) < 30)) return;
   resetDwell();
   if (!element || element.disabled) return;
-  if (element === canvas && (!menu.hidden || !state.ready || config.mode !== 'assisted')) return;
-  if (element !== canvas && !element.matches('[data-mode], [data-opponent], #control-panel-start-button, #launch, #next, #view, #resume')) return;
+  if (element === canvas && (!menu.hidden || !state.ready || !usesPointer(config.mode))) return;
+  if (element !== canvas && !element.matches('.mode-options button, #powers button, #retry, #skip-count, #control-panel-start-button, #launch, #next, #view, #resume')) return;
   const point = element === canvas && view.aimPoint(x, y, state.top);
   if (element === canvas && !point) return;
   const indicator = point ? cursor : element;

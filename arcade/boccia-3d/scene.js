@@ -1,6 +1,7 @@
 import * as T from '../../pedagogique/developpement-cerebral/vendor/three.module.min.js';
 import { buildArena, grain, texture } from './arena.js';
-import { RAMP, RADIUS, position, previewShot, scoringRadius, target } from './match.js';
+import { usesPointer } from './controls.js';
+import { RAMP, RADIUS, distance, position, previewShot, scoringRadius, target, validJack } from './match.js';
 
 const colors = { red: '#fa2937', blue: '#2373fb', white: '#fffef7' };
 const up = new T.Vector3(0, 1, 0);
@@ -174,15 +175,32 @@ function buildGuide(scene) {
   const end = ring(0.29, 0.043, lime);
   const fill = ring(0.25, 0.25, lime, 0.27);
   const centre = ring(0.055, 0.055, lime);
-  end.add(fill, centre);
+  const cross = new T.Group();
+  for (const sign of [-1, 1]) {
+    const stroke = flat(new T.PlaneGeometry(0.29, 0.06), 0xffffff);
+    stroke.rotation.z = sign * Math.PI / 4;
+    cross.add(stroke);
+  }
+  end.add(fill, centre, cross);
   fill.rotation.x = centre.rotation.x = 0;
   guide.add(dots, end);
-  scene.add(guide);
+  // The jack must land beyond the V. Keep the normal markings visible underneath.
+  const short = new T.Shape();
+  short.moveTo(-3, 0).lineTo(3, 0).lineTo(3, 1.5).lineTo(0, 3).lineTo(-3, 1.5);
+  const invalid = flat(new T.ShapeGeometry(short), 0x05213d, 0.42);
+  invalid.rotation.x = -Math.PI / 2;
+  invalid.position.y = 0.004;
+  scene.add(guide, invalid);
   const matrix = new T.Matrix4().makeRotationX(-Math.PI / 2);
-  return function updateGuide(visible, aim, contact) {
+  return function updateGuide(visible, aim, contact, opening = false) {
+    invalid.visible = opening;
     guide.visible = visible;
     if (!visible) return;
     const point = target(aim);
+    cross.visible = opening && !validJack(point);
+    centre.visible = !cross.visible;
+    end.material.color.set(cross.visible ? 0xff755c : lime);
+    fill.material.color.copy(end.material.color);
     end.position.set(point.x, 0.015, -point.z);
     dots.count = 0;
     const lineEnd = contact || point;
@@ -269,6 +287,72 @@ function buildTactics(scene, sphere) {
   };
 }
 
+// The referee's view keeps the same orientation as the overhead camera. Fit
+// all scoring balls and nearby contenders so close calls are easy to read.
+function buildReview(scene, overhead, canvas) {
+  const camera = overhead.clone();
+  const focus = new T.Vector3();
+  const layer = new T.Group();
+  scene.add(layer);
+  const border = ring(0.132, 0.038, 0x08263b);
+  const highlight = ring(0.124, 0.023, lime);
+  const connector = flat(new T.BoxGeometry(1, 0.001, 1), lime);
+  const markers = [];
+  let framed, zoom;
+
+  // Measure the HUD and lay out the rings just once per end or screen resize.
+  function frame(end, balls) {
+    const { jack } = end;
+    const furthest = Math.max(0, ...balls.map(b => distance(jack, b)));
+    const cluster = end.balls.filter(b => distance(jack, b) <= furthest + 0.55);
+    const xs = cluster.map(b => b.x), zs = cluster.map(b => b.z);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs);
+    const z0 = Math.min(...zs), z1 = Math.max(...zs);
+    const upper = document.querySelector('.scoreboard').getBoundingClientRect().bottom + 12;
+    const lower = document.getElementById('status').getBoundingClientRect().top - 12;
+    const pixel = Math.max(
+      Math.max(1.45, x1 - x0 + 0.7) / canvas.clientWidth,
+      Math.max(1.45, z1 - z0 + 0.7) / Math.max(1, lower - upper)
+    );
+    const h = canvas.clientHeight;
+    focus.set((x0 + x1) / 2, overhead.position.y, -(z0 + z1) / 2 + (h - upper - lower) * pixel / 2);
+    zoom = overhead.top * 2 / (pixel * h);
+    camera.copy(overhead);
+    balls.forEach((b, i) => {
+      if (!markers[i]) {
+        const item = new T.Group();
+        item.add(border.clone(), highlight.clone(), connector.clone());
+        layer.add(item);
+        markers.push(item);
+      }
+      const item = markers[i];
+      const [edge, band, line] = item.children;
+      item.position.set(b.x, 0.01, -b.z);
+      // Keep the outline legible even when the entire court is in view.
+      edge.scale.setScalar(Math.max(1, 10 * pixel / 0.132));
+      band.scale.copy(edge.scale);
+      band.position.y = 0.002;
+      line.position.set((jack.x - b.x) / 2, -0.002, (b.z - jack.z) / 2);
+      line.rotation.y = Math.atan2(jack.x - b.x, b.z - jack.z);
+      line.scale.set(Math.max(0.009, 1.7 * pixel), 1, distance(jack, b));
+    });
+  }
+
+  return function reviewCamera(end, review) {
+    layer.visible = !!review;
+    if (review && framed !== review.balls) frame(end, review.balls);
+    framed = review?.balls;
+    if (!review) return;
+    const t = T.MathUtils.smoothstep(review.progress, 0, 1);
+    camera.zoom = T.MathUtils.lerp(1, zoom, t);
+    // Interpolate in screen space so a distant jack doesn't jump near the end.
+    camera.position.copy(overhead.position).lerp(focus, t * zoom / camera.zoom);
+    camera.updateProjectionMatrix();
+    markers.forEach((item, i) => item.visible = i < review.count);
+    return camera;
+  };
+}
+
 export function createView(canvas, marker) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' });
   renderer.setClearColor(0x12253c);
@@ -305,6 +389,7 @@ export function createView(canvas, marker) {
   const pool = ring(0.5, 0.5, 0xffffff, 0.12);
   const updateGuide = buildGuide(scene);
   let updateTactics;
+  let reviewCamera;
   scene.add(halo, pool);
   const objects = new Map();
   const shade = shadow(RADIUS * 4.3);
@@ -345,12 +430,14 @@ export function createView(canvas, marker) {
     pivot.visible = halo.visible = pool.visible = false;
     updateGuide(false);
     updateTactics?.();
+    reviewCamera?.();
     syncBalls([]);
     display.visible = true;
     renderer.render(scene, closeup);
   }
 
   function resize() {
+    reviewCamera?.();
     const w = canvas.clientWidth, h = canvas.clientHeight;
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio, Math.sqrt(2600000 / (w * h))));
     renderer.setSize(w, h, false);
@@ -432,19 +519,29 @@ export function createView(canvas, marker) {
     }
   }
 
-  function draw({ end, aim, top, ready, launch, follow }) {
-    flags.visible = !top;
+  function draw({ end, aim, top, ready, launch, follow, review }) {
+    flags.visible = !top && !review;
     display.visible = false;
+    syncBalls(end.balls);
+    if (review) reviewCamera ??= buildReview(scene, overhead, canvas);
+    const inspection = reviewCamera?.(end, review);
+    if (inspection) {
+      pivot.visible = halo.visible = pool.visible = false;
+      marker.hidden = true;
+      updateGuide(false);
+      updateTactics?.();
+      renderer.render(scene, inspection);
+      return;
+    }
     const camera = top ? overhead : main;
     const lift = follow * follow * (3 - 2 * follow);
     main.position.lerpVectors(rampEye, followEye, lift);
     main.rotation.x = -T.MathUtils.lerp(rampPitch, followPitch, lift);
     main.updateMatrixWorld();
-    syncBalls(end.balls);
     pivot.rotation.y = -aim.angle * Math.PI / 180;
     pivot.visible = !top;
     ball.visible = contact.visible = launch < 1;
-    ball.material = materials[end.turn];
+    ball.material = end.throwingJack ? materials.white : materials[end.turn];
     rampPath.getPoint(launch, ball.position);
     ball.rotation.x = 0.48 - launch * rampLength / RADIUS;
     const tangent = rampPath.getTangent(launch, axis);
@@ -452,17 +549,20 @@ export function createView(canvas, marker) {
     contact.position.y += tangent.z * (RADIUS - 0.003);
     contact.position.z -= tangent.y * (RADIUS - 0.003);
     contact.rotation.x = -Math.PI / 2 + Math.atan2(tangent.y, -tangent.z);
-    const assisted = ready && aim.mode === 'assisted';
+    const assisted = ready && usesPointer(aim.mode);
     if (assisted) updateTactics ??= buildTactics(scene, sphere);
     const tactics = updateTactics?.(end, assisted ? aim : null);
-    halo.visible = pool.visible = !tactics?.zone;
-    updateGuide(ready && aim.power > 0, aim, tactics?.contact);
-    const jack = end.jack;
-    halo.position.set(jack.x, 0.013, -jack.z);
-    pool.position.set(jack.x, 0.011, -jack.z);
+    const jack = end.throwingJack ? null : end.jack;
+    halo.visible = pool.visible = !!jack && !tactics?.zone;
+    updateGuide(ready && aim.power > 0, aim, tactics?.contact, ready && end.throwingJack);
+    if (jack) {
+      halo.position.set(jack.x, 0.013, -jack.z);
+      pool.position.set(jack.x, 0.011, -jack.z);
+    }
     renderer.render(scene, camera);
+    marker.hidden = top || !jack;
+    if (marker.hidden) return;
     world.set(jack.x, RADIUS * 2, -jack.z).project(camera);
-    marker.hidden = top;
     marker.style.left = (world.x + 1) * 50 + '%';
     marker.style.top = (1 - world.y) * 50 + '%';
   }

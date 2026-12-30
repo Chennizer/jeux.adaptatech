@@ -1,9 +1,12 @@
 // Court coordinates are metres, with +z pointing towards the far end.
-// The demo uses three balls per player, a preset jack and larger, easier to see balls.
+// Quick play uses three balls per player and a preset jack. Both formats
+// use slightly larger balls for visibility.
 export const RADIUS = 0.092;
 export const RAMP = 0.84;
 export const BALLS = 3;
 export const ENDS = 3;
+export const COMPETITION_BALLS = 6;
+export const COMPETITION_ENDS = 4;
 export const MAX_ANGLE = 21;
 export const MIN_POWER = 15;
 export const STEP = 1 / 120;
@@ -12,6 +15,8 @@ const MAX_ROLL = 10.5;
 const FRICTION = 2.2;
 const REBOUND = 0.46;
 const EPSILON = 0.0001;
+// Ignore floating-point drift when the planned stop is tangent to a line.
+const LINE_CLEARANCE = RADIUS + 1e-9;
 
 export const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -43,12 +48,29 @@ function ball(team, x, z) {
   return { team, x, z, vx: 0, vz: 0 };
 }
 
-export function newEnd(number) {
-  const jack = ball('white', [0.78, -1.15, 0.48][number - 1], [7.6, 6.25, 8.7][number - 1]);
+const opponent = team => team === 'red' ? 'blue' : 'red';
+// One-press mode needs a nominal distance even before there is a real jack.
+const jackTarget = () => ball('white', 0, 6);
+
+export function newEnd(number, competitive = false, tieStarter = 'red') {
+  const count = competitive ? COMPETITION_BALLS : BALLS;
+  const tiebreak = competitive && number > COMPETITION_ENDS;
+  const throwingJack = competitive && !tiebreak;
+  let turn = number % 2 ? 'red' : 'blue';
+  let jack;
+  if (tiebreak) {
+    // The first tiebreak starter is chosen once. Alternate on subsequent ties.
+    turn = (number - COMPETITION_ENDS) % 2 ? tieStarter : opponent(tieStarter);
+    jack = ball('white', 0, 5);
+  } else if (throwingJack) {
+    jack = jackTarget();
+  } else {
+    jack = ball('white', [0.78, -1.15, 0.48][number - 1], [7.6, 6.25, 8.7][number - 1]);
+  }
   return {
-    number, jack, balls: [jack],
-    turn: number === 2 ? 'blue' : 'red',
-    left: { red: BALLS, blue: BALLS }
+    number, competitive, throwingJack, tiebreak, turn,
+    jack, balls: throwingJack ? [] : [jack],
+    left: { red: count, blue: count }
   };
 }
 
@@ -60,11 +82,12 @@ export function release(end, aim) {
   const start = position(aim.angle, RAMP);
   const heading = aim.angle * Math.PI / 180;
   const speed = releaseSpeed(aim);
-  const shot = ball(end.turn, start.x, start.z);
+  const shot = ball(end.throwingJack ? 'white' : end.turn, start.x, start.z);
   shot.vx = Math.sin(heading) * speed;
   shot.vz = Math.cos(heading) * speed;
   end.balls.push(shot);
-  end.left[end.turn]--;
+  if (end.throwingJack) end.jack = shot;
+  else end.left[end.turn]--;
   return shot;
 }
 
@@ -101,6 +124,15 @@ function replaceJack(end) {
   }
 }
 
+// The white ball must clear the V from (0,3) to (±3,1.5) completely.
+// Project onto the nearer arm, clamping at the tip for central throws.
+export function validJack({ x, z }) {
+  const side = Math.abs(x);
+  if (side >= 3 - LINE_CLEARANCE || z >= 10 - LINE_CLEARANCE || z <= 3 - side / 2) return false;
+  const along = Math.max(0, (side - (z - 3) / 2) / 1.25);
+  return Math.hypot(side - along, z - 3 + along / 2) > LINE_CLEARANCE;
+}
+
 export function step(end) {
   const { balls } = end;
   for (const b of balls) {
@@ -123,29 +155,59 @@ export function step(end) {
   for (let i = balls.length - 1; i >= 0; i--) {
     const b = balls[i];
     // The ramp outlet sits just behind the throwing line when turned.
-    if (Math.abs(b.x) > 3 || b.z > 10 || (b.z < 0 && b.vz <= 0)) {
-      if (b === end.jack) replaceJack(end);
+    // Allow the outgoing ball to enter, then enforce line contact in competition.
+    const out = end.competitive
+      ? Math.abs(b.x) >= 3 - LINE_CLEARANCE || b.z >= 10 - LINE_CLEARANCE || (b.z <= LINE_CLEARANCE && b.vz <= 0)
+      : Math.abs(b.x) > 3 || b.z > 10 || (b.z < 0 && b.vz <= 0);
+    const invalidJack = end.competitive && b === end.jack &&
+      (!end.throwingJack || (!b.vx && !b.vz)) && !validJack(b);
+    if (out || invalidJack) {
+      if (b === end.jack && !end.throwingJack) replaceJack(end);
       else balls.splice(i, 1);
     }
   }
   return { moving: balls.some(b => b.vx || b.vz), impact };
 }
 
-export function measure(end) {
-  const red = [], blue = [];
-  for (const b of end.balls) {
-    if (b !== end.jack) (b.team === 'red' ? red : blue).push(distance(b, end.jack));
-  }
-  const nearest = { red: Math.min(...red), blue: Math.min(...blue) };
+function countPoints(end) {
+  const nearest = { red: Infinity, blue: Infinity };
+  const coloured = end.balls.filter(b => b !== end.jack);
+  for (const b of coloured) nearest[b.team] = Math.min(nearest[b.team], distance(b, end.jack));
   const tied = Math.abs(nearest.red - nearest.blue) < EPSILON;
-  const points = (own, other) => own.filter(d => tied ? d <= other + EPSILON : d < other).length;
-  return { nearest, red: points(red, nearest.blue), blue: points(blue, nearest.red) };
+  const scoring = coloured.filter(b => {
+    const d = distance(b, end.jack), other = nearest[opponent(b.team)];
+    return tied ? d <= other + EPSILON : d < other;
+  });
+  return { nearest, scoring };
+}
+
+export function scoringBalls(end) {
+  return countPoints(end).scoring.sort((a, b) => distance(a, end.jack) - distance(b, end.jack));
+}
+
+export function measure(end) {
+  const { nearest, scoring } = countPoints(end);
+  const result = { nearest, red: 0, blue: 0 };
+  for (const b of scoring) result[b.team]++;
+  return result;
+}
+
+// A tiebreak decides the winner without contributing to the match tally.
+export function scoreEnd(end, previous) {
+  const result = measure(end);
+  const scores = end.tiebreak ? { ...previous } : {
+    red: previous.red + result.red, blue: previous.blue + result.blue
+  };
+  const tally = end.tiebreak ? result : scores;
+  const tied = tally.red === tally.blue;
+  const final = end.competitive ? end.number >= COMPETITION_ENDS && !tied : end.number === ENDS;
+  const winner = !final || tied ? null : (tally.red > tally.blue ? 'red' : 'blue');
+  return { scores, result, final, winner };
 }
 
 // The scoring zone extends to the closest opposing ball, if any.
 export function scoringRadius(end) {
-  const opponent = end.turn === 'red' ? 'blue' : 'red';
-  const radius = measure(end).nearest[opponent];
+  const radius = measure(end).nearest[opponent(end.turn)];
   return Number.isFinite(radius) ? radius : null;
 }
 
@@ -155,7 +217,7 @@ export function previewShot(end, aim) {
   const copies = end.balls.map(b => ({ ...b }));
   const simulation = {
     ...end, left: { ...end.left }, balls: copies.slice(),
-    jack: copies[end.balls.indexOf(end.jack)]
+    jack: copies[end.balls.indexOf(end.jack)] ?? { ...end.jack }
   };
   const shot = release(simulation, aim);
   let contact = null;
@@ -171,16 +233,34 @@ export function previewShot(end, aim) {
     const out = !simulation.balls.includes(to);
     if (out || distance(from, to) >= RADIUS / 2) moved.push({ from, to, out });
   });
-  return { contact, stop: simulation.balls.includes(shot) ? shot : null, moved };
+  return { contact, stop: simulation.balls.includes(shot) ? shot : null, moved, simulation };
 }
 
+// Call once after the balls settle. The player currently on screen remains
+// end.turn until the caller is ready to begin the next turn.
 export function nextTeam(end) {
-  const other = end.turn === 'red' ? 'blue' : 'red';
+  const other = opponent(end.turn);
+  if (end.throwingJack) {
+    if (!end.balls.includes(end.jack)) {
+      end.jack = jackTarget();
+      return other;
+    }
+    end.throwingJack = false;
+    return end.turn;
+  }
   if (!end.left[end.turn]) return end.left[other] ? other : null;
   if (!end.left[other]) return end.turn;
-  const { nearest } = measure(end);
-  // Play again while behind. Alternate if both sides are level (including two misses).
-  return nearest[end.turn] > nearest[other] + EPSILON ? end.turn : other;
+  const result = measure(end);
+  if (!end.competitive) {
+    // In quick play, alternate if both sides are level (including two misses).
+    return result.nearest[end.turn] > result.nearest[other] + EPSILON ? end.turn : other;
+  }
+  // Repeat after a failed opening or if no coloured balls remain. On an
+  // equal scoring tie the last thrower goes again, then play alternates.
+  const wasTied = end.equidistant;
+  end.equidistant = result.red > 0 && result.red === result.blue;
+  if (end.equidistant) return wasTied ? other : end.turn;
+  return result[end.turn] <= result[other] ? end.turn : other;
 }
 
 export function computerAim(end) {
