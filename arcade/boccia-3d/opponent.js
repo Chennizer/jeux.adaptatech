@@ -1,4 +1,4 @@
-import { RADIUS, RAMP, aimAt, computerAim, distance, measure, previewShot, target } from './match.js';
+import { MAX_ANGLE, MIN_POWER, RADIUS, RAMP, aimAt, computerAim, distance, measure, previewShot, target } from './match.js';
 
 function scatter(point, error) {
   const angle = Math.random() * Math.PI * 2;
@@ -60,8 +60,13 @@ export function chooseAim(end, level = 'intermediate') {
     const depth = level === 'expert' ? 7 : level === 'beginner' ? 4 : 5.5;
     return aimAt(3 * Math.random() - 1.5, depth + 2 * Math.random());
   }
-  // Favour wider misses so even with six balls, close placements are occasional.
-  if (level === 'beginner') return scatter(end.jack, 0.2 + 2.4 * Math.sqrt(Math.random()));
+  if (level === 'beginner') {
+    // Pick both controls independently across the full sweep, ignoring the jack.
+    return {
+      angle: MAX_ANGLE * (2 * Math.random() - 1),
+      power: MIN_POWER + (100 - MIN_POWER) * Math.random()
+    };
+  }
   if (level === 'expert') {
     // The choice is tactical but execution still varies, with occasional misses.
     return scatter(target(planShot(end)), 0.02 + 0.34 * Math.random() ** 2);

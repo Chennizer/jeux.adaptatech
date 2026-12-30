@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computerAim, distance, measure, newEnd, nextTeam, previewShot, target, validJack } from './match.js';
+import { MAX_ANGLE, MIN_POWER, computerAim, distance, measure, newEnd, nextTeam, previewShot, target, validJack } from './match.js';
 import { chooseAim } from './opponent.js';
 
 const levels = ['beginner', 'intermediate', 'expert'];
@@ -11,6 +11,20 @@ function seededRandom(seed) {
     return seed / 4294967296;
   };
 }
+
+test('beginner rolls direction and power independently of the jack position', t => {
+  const random = t.mock.method(Math, 'random');
+  for (const end of [newEnd(1), newEnd(2), newEnd(5, true)]) {
+    const rolls = [0, 0.99, 0.99, 0];
+    random.mock.mockImplementation(() => rolls.shift());
+    const longLeft = chooseAim(end, 'beginner');
+    const shortRight = chooseAim(end, 'beginner');
+    assert.equal(longLeft.angle, -MAX_ANGLE);
+    assert.ok(longLeft.power > 98 && longLeft.power <= 100);
+    assert.ok(shortRight.angle > MAX_ANGLE - 1 && shortRight.angle <= MAX_ANGLE);
+    assert.equal(shortRight.power, MIN_POWER);
+  }
+});
 
 test('beginner rarely lands within half a metre but keeps most shots on the court', t => {
   t.mock.method(Math, 'random', seededRandom(326));
