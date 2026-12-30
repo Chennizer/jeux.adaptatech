@@ -60,7 +60,8 @@ export function chooseAim(end, level = 'intermediate') {
     const depth = level === 'expert' ? 7 : level === 'beginner' ? 4 : 5.5;
     return aimAt(3 * Math.random() - 1.5, depth + 2 * Math.random());
   }
-  if (level === 'beginner') return scatter(end.jack, 0.16 + Math.random() * 1.3);
+  // Favour wider misses so even with six balls, close placements are occasional.
+  if (level === 'beginner') return scatter(end.jack, 0.2 + 2.4 * Math.sqrt(Math.random()));
   if (level === 'expert') {
     // The choice is tactical but execution still varies, with occasional misses.
     return scatter(target(planShot(end)), 0.02 + 0.34 * Math.random() ** 2);

@@ -1,9 +1,31 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computerAim, measure, newEnd, nextTeam, previewShot, target, validJack } from './match.js';
+import { computerAim, distance, measure, newEnd, nextTeam, previewShot, target, validJack } from './match.js';
 import { chooseAim } from './opponent.js';
 
 const levels = ['beginner', 'intermediate', 'expert'];
+
+function seededRandom(seed) {
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+
+test('beginner rarely lands within half a metre but keeps most shots on the court', t => {
+  t.mock.method(Math, 'random', seededRandom(326));
+  const throws = 300;
+  let inPlay = 0, close = 0;
+  for (let i = 0; i < throws; i++) {
+    const end = newEnd(i % 3 + 1);
+    const { stop, simulation } = previewShot(end, chooseAim(end, 'beginner'));
+    if (!stop) continue;
+    inPlay++;
+    if (distance(stop, simulation.jack) <= 0.5) close++;
+  }
+  assert.ok(inPlay >= throws * 0.85);
+  assert.ok(close > 0 && close <= throws * 0.05);
+});
 
 test('intermediate and the default reproduce the original computer aim', t => {
   const random = t.mock.method(Math, 'random');
@@ -49,13 +71,9 @@ test('the expert can move the jack to a scoring pair without changing the live g
 });
 
 test('each higher level wins more ends head-to-head with both colours and all three jacks', t => {
-  let seed;
-  t.mock.method(Math, 'random', () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  });
+  const random = t.mock.method(Math, 'random');
   for (const [weaker, stronger] of [['beginner', 'intermediate'], ['intermediate', 'expert']]) {
-    seed = 9618;
+    random.mock.mockImplementation(seededRandom(9618));
     let wins = 0;
     const rounds = 36;
     for (let i = 0; i < rounds; i++) {
