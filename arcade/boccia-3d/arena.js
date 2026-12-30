@@ -163,14 +163,14 @@ export function buildArena(scene) {
       const depth = 2.72 - row * 0.86;
       const height = 0.44 + row * 0.49;
       span(depth, height / 2, height, 0.86, row === 0 ? '#183956' : '#264965');
-      span(depth, height, 0.075, 0.9, '#a5bdc9');
+      span(depth, height, 0.075, 0.9, x ? '#a5bdc9' : '#597992');
     }
   }
   wall(0, -17.5, 22, 0);
   for (const side of [-1, 1]) wall(side * 10.5, -6, 23, -side * Math.PI / 2);
-  const flags = new T.Mesh(new T.PlaneGeometry(13.2, 0.85),
+  const flags = new T.Mesh(new T.PlaneGeometry(12, 0.77),
     new T.MeshBasicMaterial({ map: texture(2048, 144, pennants), alphaTest: 0.45 }));
-  flags.position.set(0, 0.864, -14.25);
+  flags.position.set(0, 0.557, -14.25);
   scene.add(flags);
   block(0, 6.6, -6, 22, 0.25, 25, '#365069');
   const beams = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshBasicMaterial(), blocks.length);
@@ -179,4 +179,5 @@ export function buildArena(scene) {
     beams.setColorAt(i, new T.Color(color));
   });
   scene.add(beams);
+  return { flags };
 }

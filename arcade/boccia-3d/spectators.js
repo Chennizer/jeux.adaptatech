@@ -156,7 +156,7 @@ export function buildSpectators(shade) {
   }
 
   function assistanceDog() {
-    const dog = group(root, -4.55, 0, -3.72, 1.08);
+    const dog = group(root, -4.55, 0, -3.78, 1.39);
     const fur = 0xf4a943, cream = 0xffedbe, ear = 0xb35a20;
     floorShade(dog, 0, 0, 0.97, 1.45);
     part(dog, sphere, fur, 0, 0.155, -0.1, 0.212, 0.151, 0.252);
@@ -167,11 +167,11 @@ export function buildSpectators(shade) {
     }
     // Contrasting vest, reflective trim and a handle above the dog's back.
     part(dog, sphere, blue, 0, 0.337, 0, 0.21, 0.24, 0.264);
-    part(dog, sphere, gold, 0, 0.336, 0.121, 0.187, 0.183, 0.166);
-    part(dog, hoop, ink, 0, 0.525, -0.161, 0.125, 0.163, 0.147).rotation.y = Math.PI / 2;
+    part(dog, sphere, gold, 0, 0.336, 0.154, 0.175, 0.158, 0.142);
+    part(dog, hoop, ink, 0, 0.535, -0.194, 0.134, 0.18, 0.165).rotation.y = Math.PI / 2;
     const patch = group(dog, -0.205, 0.355, -0.02, -Math.PI / 2);
     part(patch, badge, white, 0, 0, 0, 0.093);
-    const head = group(dog, 0, 0.672, 0.166, -0.42);
+    const head = group(dog, 0, 0.672, 0.166, -0.73);
     head.rotation.z = 0.14;
     part(head, sphere, fur, 0, 0, 0, 0.227, 0.209, 0.209);
     for (const s of [-1, 1]) {
