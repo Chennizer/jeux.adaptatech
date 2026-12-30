@@ -101,6 +101,36 @@ function windows(ctx, w, h) {
   fill(ctx, '#44667d', 0, h / 2, w, 7);
 }
 
+// Keep the middle of the back wall clear behind the jack.
+function pennants(ctx, w, h) {
+  const colors = ['#ff5361', '#ffd352', '#32dcc3', '#85c5ff'];
+  ctx.translate(w / 2, 0);
+  ctx.strokeStyle = '#d1e4ef';
+  ctx.lineWidth = 4;
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side, 1);
+    ctx.translate(w * 0.15, 0);
+    const length = w * 0.34;
+    const sag = t => h * (0.05 + 1.55 * t * (1 - t));
+    for (let i = 0; i < 8; i++) {
+      const x = length * i / 8, y = sag(i / 8);
+      const dx = length / 8, dy = sag((i + 1) / 8) - y;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + dx, y + dy);
+      ctx.stroke();
+      ctx.fillStyle = colors[(i + (side > 0 ? 2 : 0)) % colors.length];
+      ctx.beginPath();
+      ctx.moveTo(x + dx * 0.1, y + dy * 0.1);
+      ctx.lineTo(x + dx * 0.9, y + dy * 0.9);
+      ctx.lineTo(x + dx * 0.5 - dy * 0.3, y + dy * 0.5 + h * 0.51);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
 // Low, unmarked bleachers sit well beyond the playing surface. All of the
 // steps and wall panels share a single draw call.
 export function buildArena(scene) {
@@ -138,6 +168,10 @@ export function buildArena(scene) {
   }
   wall(0, -17.5, 22, 0);
   for (const side of [-1, 1]) wall(side * 10.5, -6, 23, -side * Math.PI / 2);
+  const flags = new T.Mesh(new T.PlaneGeometry(13.2, 0.85),
+    new T.MeshBasicMaterial({ map: texture(2048, 144, pennants), alphaTest: 0.45 }));
+  flags.position.set(0, 0.864, -14.25);
+  scene.add(flags);
   block(0, 6.6, -6, 22, 0.25, 25, '#365069');
   const beams = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshBasicMaterial(), blocks.length);
   blocks.forEach(({ x, y, z, w, h, depth, color }, i) => {

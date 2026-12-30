@@ -1,6 +1,7 @@
 import * as T from '../../pedagogique/developpement-cerebral/vendor/three.module.min.js';
 import { buildArena, grain, texture } from './arena.js';
 import { buildHand } from './hand.js';
+import { buildSpectators } from './spectators.js';
 import { RAMP, RADIUS, position, previewShot, scoringRadius, target } from './match.js';
 
 const colors = { red: '#fa2937', blue: '#2373fb', white: '#fffef7' };
@@ -311,6 +312,8 @@ export function createView(canvas, marker) {
   scene.add(halo, pool);
   const objects = new Map();
   const shade = shadow(RADIUS * 4.3);
+  const spectators = buildSpectators(shade.material);
+  scene.add(spectators);
   const axis = new T.Vector3();
   const pointer = new T.Vector2();
   const ray = new T.Raycaster();
@@ -344,6 +347,7 @@ export function createView(canvas, marker) {
   displayBall('white', 0.056, 0.112, 0.73, 1.85);
 
   function drawMenu() {
+    spectators.visible = false;
     pivot.visible = halo.visible = pool.visible = false;
     updateGuide(false);
     updateTactics?.();
@@ -380,6 +384,8 @@ export function createView(canvas, marker) {
 
     // Move farther to the left as the screen widens, leaving room for the full sweep.
     const wide = T.MathUtils.smoothstep(ratio, 0.78, 16 / 9);
+    // Shift the spectators towards the far corners on narrow screens.
+    spectators.position.z = -5.8 * (1 - T.MathUtils.smoothstep(ratio, 0.8, 1.66));
     const narrow = Math.max(0, 0.8 - ratio);
     rampEye.set(-0.30 - 0.30 * wide, 1.96 - 0.19 * wide, 2.48 - 0.42 * wide);
     followEye.set(rampEye.x, 4.05 + narrow * 1.95, 3.25);
@@ -434,6 +440,7 @@ export function createView(canvas, marker) {
   }
 
   function draw({ end, aim, top, ready, launch, follow, reach }) {
+    spectators.visible = true;
     display.visible = false;
     const camera = top ? overhead : main;
     const lift = follow * follow * (3 - 2 * follow);
