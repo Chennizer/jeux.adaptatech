@@ -1,7 +1,5 @@
 import * as T from '../../pedagogique/developpement-cerebral/vendor/three.module.min.js';
 import { buildArena, grain, texture } from './arena.js';
-import { buildHand } from './hand.js';
-import { buildSpectators } from './spectators.js';
 import { RAMP, RADIUS, position, previewShot, scoringRadius, target } from './match.js';
 
 const colors = { red: '#fa2937', blue: '#2373fb', white: '#fffef7' };
@@ -96,7 +94,7 @@ rampPath.add(new T.CubicBezierCurve3(lip, new T.Vector3(0, start.y, -0.02),
 rampPath.add(new T.CubicBezierCurve3(bend, new T.Vector3(0, 0.33, -0.245),
   new T.Vector3(0, RADIUS, -0.42), new T.Vector3(0, RADIUS, -RAMP)));
 const rampLength = rampPath.getLength();
-const pushDistance = rampPath.curves[0].getLength();
+const trayLength = rampPath.curves[0].getLength();
 
 function buildRamp() {
   const ramp = new T.Group();
@@ -108,7 +106,7 @@ function buildRamp() {
   const back = start.z + 0.115;
   const sections = [h => new T.Vector2(-back, start.y - RADIUS + h)];
   for (let i = 0; i <= 56; i++) {
-    const t = (pushDistance + (rampLength - pushDistance) * i / 56) / rampLength;
+    const t = (trayLength + (rampLength - trayLength) * i / 56) / rampLength;
     const p = rampPath.getPoint(t), tangent = rampPath.getTangent(t);
     // Offset along the surface normal, not straight down the vertical axis.
     sections.push(h => new T.Vector2(-p.z - (h - RADIUS) * tangent.y, p.y - (h - RADIUS) * tangent.z));
@@ -302,8 +300,6 @@ export function createView(canvas, marker) {
   contact.material.opacity = 0.66;
   ramp.add(contact);
   pivot.add(ramp, ball);
-  const hand = buildHand();
-  pivot.add(hand);
   scene.add(pivot);
   const halo = ring(0.52, 0.028, 0xffffff, 0.78);
   const pool = ring(0.5, 0.5, 0xffffff, 0.12);
@@ -312,8 +308,6 @@ export function createView(canvas, marker) {
   scene.add(halo, pool);
   const objects = new Map();
   const shade = shadow(RADIUS * 4.3);
-  const spectators = buildSpectators(shade.material);
-  scene.add(spectators);
   const axis = new T.Vector3();
   const pointer = new T.Vector2();
   const ray = new T.Raycaster();
@@ -347,7 +341,7 @@ export function createView(canvas, marker) {
   displayBall('white', 0.056, 0.112, 0.73, 1.85);
 
   function drawMenu() {
-    flags.visible = spectators.visible = false;
+    flags.visible = false;
     pivot.visible = halo.visible = pool.visible = false;
     updateGuide(false);
     updateTactics?.();
@@ -384,10 +378,7 @@ export function createView(canvas, marker) {
 
     // Move farther to the left as the screen widens, leaving room for the full sweep.
     const wide = T.MathUtils.smoothstep(ratio, 0.78, 16 / 9);
-    // Shift the spectators towards the far corners on narrow screens.
-    const sidelineSpace = T.MathUtils.smoothstep(ratio, 0.8, 1.66);
-    spectators.position.z = -5.8 * (1 - sidelineSpace);
-    flags.scale.x = 0.62 + 0.38 * sidelineSpace;
+    flags.scale.x = 0.62 + 0.38 * T.MathUtils.smoothstep(ratio, 0.8, 1.66);
     const narrow = Math.max(0, 0.8 - ratio);
     rampEye.set(-0.30 - 0.30 * wide, 1.96 - 0.19 * wide, 2.48 - 0.42 * wide);
     followEye.set(rampEye.x, 4.05 + narrow * 1.95, 3.25);
@@ -441,9 +432,8 @@ export function createView(canvas, marker) {
     }
   }
 
-  function draw({ end, aim, top, ready, launch, follow, reach }) {
+  function draw({ end, aim, top, ready, launch, follow }) {
     flags.visible = !top;
-    spectators.visible = true;
     display.visible = false;
     const camera = top ? overhead : main;
     const lift = follow * follow * (3 - 2 * follow);
@@ -462,7 +452,6 @@ export function createView(canvas, marker) {
     contact.position.y += tangent.z * (RADIUS - 0.003);
     contact.position.z -= tangent.y * (RADIUS - 0.003);
     contact.rotation.x = -Math.PI / 2 + Math.atan2(tangent.y, -tangent.z);
-    hand.pose(start, pushDistance, reach, launch * rampLength, pivot.rotation.y, end.turn);
     const assisted = ready && aim.mode === 'assisted';
     if (assisted) updateTactics ??= buildTactics(scene, sphere);
     const tactics = updateTactics?.(end, assisted ? aim : null);

@@ -1,8 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RADIUS, RAMP } from './match.js';
+import { RADIUS, RAMP, newEnd, release } from './match.js';
 import { rampPath } from './scene.js';
-import { buildHand } from './hand.js';
 
 const start = rampPath.getPoint(0);
 const length = rampPath.getLength();
@@ -25,29 +24,17 @@ test('the ball starts level, follows a smooth slope and exits at court height', 
   assert.ok(rampPath.getTangent(1).z < -0.9999);
 });
 
-test('the hand follows the ball across the tray and clears it on the descent', () => {
-  const hand = buildHand();
-  const vertex = start.clone();
-  function gap(travel, degrees) {
-    const centre = rampPath.getPoint(travel / length);
-    hand.pose(start, tray, 1, travel, degrees * Math.PI / 180, 'red');
-    assert.ok(hand.visible);
-    hand.updateMatrixWorld();
-    let nearest = Infinity;
-    hand.traverse(mesh => {
-      if (!mesh.isMesh) return;
-      const points = mesh.geometry.getAttribute('position');
-      for (let i = 0; i < points.count; i++) {
-        vertex.fromBufferAttribute(points, i).applyMatrix4(mesh.matrixWorld);
-        nearest = Math.min(nearest, vertex.distanceTo(centre));
-      }
-    });
-    return nearest - RADIUS;
-  }
+test('the rolling ball starts at the ramp outlet and continues along its tangent', () => {
+  const up = start.clone().set(0, 1, 0);
   for (const angle of [-72, -21, 0, 21, 72]) {
-    for (const travel of [0, tray / 2, tray]) assert.ok(Math.abs(gap(travel, angle)) < 0.001);
-    assert.ok(gap(tray + 0.15, angle) > 0.05);
+    const rotation = -angle * Math.PI / 180;
+    const outlet = rampPath.getPoint(1).applyAxisAngle(up, rotation);
+    const tangent = rampPath.getTangent(1).applyAxisAngle(up, rotation);
+    const shot = release(newEnd(1), { angle, power: 60 });
+    // The ramp pivot is behind the throwing line. Court depth is negative world Z.
+    assert.ok(Math.abs(shot.x - outlet.x) < 1e-6);
+    assert.ok(Math.abs(shot.z + outlet.z + RAMP) < 1e-6);
+    const speed = Math.hypot(shot.vx, shot.vz);
+    assert.ok((shot.vx * tangent.x - shot.vz * tangent.z) / speed > 0.9999);
   }
-  hand.pose(start, tray, 1, length, 0, 'red');
-  assert.equal(hand.visible, false);
 });
