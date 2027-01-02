@@ -1,6 +1,6 @@
 // Gaze stays anchored during the greeting. After the dwell, the visitor
 // is free to play in its own part of the reef and swim out of the frame.
-function makeFarewells(ctx, front, painter, turtle, shore, bubble, glint) {
+function makeFarewells(ctx, front, painter, turtle, bubble, glint) {
   const {sin, cos, PI, min, max, abs} = Math;
   const tau = 2*PI;
   const clamp = x => max(0,min(1,x));
@@ -44,13 +44,13 @@ function makeFarewells(ctx, front, painter, turtle, shore, bubble, glint) {
   // The hoop follows the same curve as the swimmer. Its near and far
   // halves are painted on separate layers so fins can pass through it.
   function climb(f, size, w, p) {
-    const q = coast(p,.09);
+    const q = coast(p,f.id === 'turtle' ? .17 : .09);
     const reach = min(1.27*size, abs(w*.5-f.cx)*.92);
     const height = f.cy + size*.87;
     const dx = reach*(1.68-.68*q)*q;
     const dy = height*q*(.2+.8*q);
     const slope = Math.atan2(height*(.2+1.6*q), reach*(1.68-1.36*q));
-    return {dx,dy,slope};
+    return {dx,dy,slope,q};
   }
 
   function move(f, size, w, h) {
@@ -59,10 +59,10 @@ function makeFarewells(ctx, front, painter, turtle, shore, bubble, glint) {
     if (f.arriving) {
       // Newcomers swim in from beyond the nearest edge, slowing as
       // they get close to the original gaze region.
-      const k = f.arriving**1.55;
+      const k = f.arriving;
       const vertical = f.id === 'seahorse' || f.id === 'jelly';
       const high = f.id === 'manta' || f.id === 'whaleshark' || f.id === 'lionfish';
-      const edge = f.dir > 0 ? -size*.76 : w + size*.76;
+      const edge = f.dir > 0 ? -size*.58 : w + size*.58;
       const arc = (high ? -.27 : vertical ? .64 : .29)*size;
       f.x += (edge-f.x)*k;
       f.y += arc*sin(PI*k*.75);
@@ -94,10 +94,10 @@ function makeFarewells(ctx, front, painter, turtle, shore, bubble, glint) {
       f.roll += .32*sin(PI*q);
     } else if (name === 'pulse' || name === 'bloom' || name === 'brood') {
       // Two jets of water, each followed by a softer recovery.
-      const lift = .31*ease((p-.065)/.39) + .69*ease((p-.4)/.61);
+      const lift = .16*ease((p-.065)/.39) + .84*ease((p-.45)/.55);
       const wave = sin(tau*p)*sin(PI*p);
       f.x += size * (name === 'brood' ? .53 : .31)*wave;
-      f.y -= (f.cy + size*1.45)*lift;
+      f.y -= (f.cy + size*(name === 'brood' ? 1.54 : 1.19))*lift;
       f.bank += .25*wave;
     } else if ((name === 'bank' || name === 'corona' || name === 'pilots') && painter.canTurn) {
       // Lead with the snout, bring the other flank into view and only
@@ -114,13 +114,14 @@ function makeFarewells(ctx, front, painter, turtle, shore, bubble, glint) {
       f.bank += dir*lean*.15*sin(tau*p);
     } else {
       const path = climb(f,size,w,p);
-      const q = coast(p,.09);
+      const q = path.q;
+      const family = f.id === 'turtle';
       const scoop = name === 'wings' || name === 'vault' || name === 'ribbon';
       const wave = scoop ? sin(PI*ease(p/.67)) : 0;
       const swing = name === 'vault' ? .44 : .31;
       f.x += dir*(path.dx - .055*size*prep);
-      f.y += swing*size*wave - path.dy;
-      const pitch = path.slope * power * (name === 'wings' ? .65 : .91);
+      f.y += swing*size*wave - path.dy + (family ? .13*size*sin(PI*ease(p/.68)) : 0);
+      const pitch = path.slope * power * (family ? .57 : name === 'wings' ? .65 : .91);
       f.bank += dir*(.33*sin(tau*ease(p/.7))*(scoop ? 1 : .35) - pitch);
       f.yaw -= .22*sin(PI*q);
       f.roll += (name === 'wings' ? .52 : .27)*sin(tau*q);
@@ -188,7 +189,7 @@ function makeFarewells(ctx, front, painter, turtle, shore, bubble, glint) {
 
   // The smaller swimmers are part of the same gesture, never new gaze
   // targets. Each follows the parent's stroke with a small delay.
-  function companions(f, size, w, h) {
+  function companions(f, size, w) {
     const {name} = f.routine;
     const p = f.progress;
     const hatchling = f.id === 'turtle';
@@ -203,13 +204,13 @@ function makeFarewells(ctx, front, painter, turtle, shore, bubble, glint) {
       if (pilots) {
         const side = cos(f.yaw);
         x = f.x + size * (.19+i*.19)*side;
-        y = f.y + size*(.21+.043*i+.03*sin(phase));
+        y = f.y + size*(.23+.13*i+.025*sin(phase));
       } else if (name === 'brood') {
         x = f.x + size*(i ? -.62 : .6)*sin(PI*u/2);
         y = f.y + size*(.74+.22*i+.14*sin(phase));
         tilt = .16*sin(phase);
       } else {
-        const behind = size * (.31 + i*.17 + .39*u);
+        const behind = size * (.31 + i*.17 + (hatchling ? .48 : .39)*u);
         const cross = size * (i%2 ? -.29 : .21) * u + size*.08*sin(phase);
         const edge = f.dir > 0 ? -.45*size : w+.45*size;
         x = edge*(1-u) + u*(f.x - f.dir*behind*cos(bank) - cross*sin(bank));
@@ -240,7 +241,7 @@ function makeFarewells(ctx, front, painter, turtle, shore, bubble, glint) {
       const u = (p-.09-i*.32)/.51;
       if (u<=0 || u>=1) continue;
       const x = f.cx + size*(i ? -.14 : .11);
-      const y = f.cy + size*(.16 + u*.42) - i*size*.94;
+      const y = f.cy + size*(.16 + u*.42) - i*size*.55;
       const r = size*(.42+.5*ease(u));
       const light = sin(u*PI)*f.opacity;
       ctx.save();
@@ -262,19 +263,18 @@ function makeFarewells(ctx, front, painter, turtle, shore, bubble, glint) {
 
   // Record actual fin positions, so each tapered wake remains in the water
   // where it was shed, even at different frame rates or during a turn.
-  function ribbons(f, size, w, h) {
-    const { name, trail } = f.routine;
+  function ribbons(f, size, w, h, tips) {
+    const { trail } = f.routine;
     const p = f.progress;
-    const fin = name === 'wings' || name === 'crest';
     const pennant = f.id === 'idol';
-    const reach = fin ? .39 : pennant ? .35 : .115;
-    const length = fin ? .08 : .41;
+    const reach = pennant ? .35 : .115;
     const c = cos(f.bank), s = sin(f.bank);
-    const along = -f.dir*length*size*cos(f.yaw);
-    const spread = size * (fin ? reach*cos(f.phase-.34) : reach);
-    const point = offset => [(f.x + c*along - s*offset)/w,(f.y + s*along + c*offset)/h];
+    const point = (x,y) => [(f.x + c*x - s*y)/w,(f.y + s*x + c*y)/h];
     if (!trail.length || p-trail.at(-1).p >= .007) {
-      trail.push({p, ends:[point(-spread),point(spread)]});
+      const along = -f.dir*.41*f.size*cos(f.yaw);
+      const ends = tips ? tips.map(([x,y]) => point(x*f.size/300,y*f.size/300))
+        : [point(along,-reach*f.size),point(along,reach*f.size)];
+      trail.push({p, ends});
     }
     while (trail.length && p-trail[0].p > .29) trail.shift();
     if (trail.length < 3) return;
@@ -301,60 +301,86 @@ function makeFarewells(ctx, front, painter, turtle, shore, bubble, glint) {
     ctx.restore();
   }
 
-  function garden(f,size,w,h,night) {
+  function garden(f,w,h,night) {
     const left = f.lane === 0;
     const x = w*(left ? .145 : .855);
     const height = min(h*.43,w*.58);
     const width = min(w*.29,height*1.37);
     // Leave the fronds standing briefly as the next visitor swims in.
     const grow = f.leaving ? ease(f.progress/.57) : f.arriving;
+    const current = f.leaving ? f.progress : 1+.74*(1-f.arriving);
     for (let layer=0;layer<2;layer++) {
       const c = layer ? front : ctx;
       c.save();
       c.translate(x,h);
       c.scale(left ? 1 : -1,1);
       c.globalAlpha = f.opacity*grow;
-      for (let j=-6;j<=6;j++) {
+      for (let j=-7;j<=7;j++) {
         const seed = 8.17*j + layer*3;
-        const len = height*(.72+.22*cos(seed)-.15*layer)*(.28+.72*grow);
-        const base = width*j*.072;
-        const tip = base*1.22 + .07*width*sin(seed+4*grow);
-        const mid = base+.095*width*sin(seed+2.1*grow);
+        const len = height*(.74+.23*cos(seed)-.14*layer)*(.28+.72*grow);
+        const base = width*j*.062;
+        // The lower stem is anchored. Wave crests travel up the frond,
+        // with a smaller counter-curve at the folded tip.
+        const blade = [];
+        const thick = width*(.041+.014*sin(seed+2));
+        for (let i=0;i<=24;i++) {
+          const u = i/24;
+          const wave = 4.1*current - 5.7*u + .43*j + .56*sin(seed);
+          const x = base*(1+.24*u) + width*u*(.066*sin(wave)+.039*sin(1.8*wave+seed));
+          const r = thick*(.73+.38*sin(PI*u)+.14*sin(2*wave))*(1-u**5);
+          blade.push({x, y:-len*u, r});
+        }
         const hue = (j+layer)%3 === 0;
         const fill = c.createLinearGradient(0,0,0,-len);
         fill.addColorStop(0,'#071633');
-        fill.addColorStop(.52, hue ? '#364f91' : '#075775');
-        fill.addColorStop(1,night>.5 ? '#3298aa' : hue ? '#ba9ee2' : '#5addb4');
-        const thick = width*.083;
+        fill.addColorStop(.51, hue ? '#314686' : '#065475');
+        fill.addColorStop(.82, hue ? '#685faf' : '#1d9388');
+        fill.addColorStop(1,night>.5 ? '#3298aa' : hue ? '#d0aaeb' : '#6de2b4');
         c.beginPath();
-        c.moveTo(base-thick,0);
-        c.bezierCurveTo(base,-.41*len,mid-thick*1.5,-.67*len,tip,-len);
-        c.bezierCurveTo(mid+thick*1.5,-.67*len,base+thick,-.36*len,base+thick,0);
+        for (const {x,y,r} of blade) c.lineTo(x-r,y);
+        for (let i=23;i>=0;i--) {
+          const {x,y,r} = blade[i];
+          c.lineTo(x+r,y);
+        }
         c.fillStyle = fill;
         c.fill();
+        c.lineWidth = max(1,width*.004);
+        c.strokeStyle = '#04194480';
+        c.stroke();
+        // A translucent fold and a broken line of light on the leading edge.
         c.beginPath();
-        c.moveTo(base,0);
-        c.bezierCurveTo(base,-.47*len,mid,-.71*len,tip,-len);
-        c.lineWidth = max(1,width*.006);
-        c.strokeStyle = '#c5ffff63';
+        for (const {x,y,r} of blade) c.lineTo(x-r,y);
+        for (let i=23;i>=0;i--) {
+          const {x,y,r} = blade[i];
+          c.lineTo(x+.38*r*sin(.52*i+seed),y);
+        }
+        c.fillStyle = '#051f5c40';
+        c.fill();
+        c.beginPath();
+        for (let i=6;i<=24;i++) {
+          const {x,y,r} = blade[i];
+          if (sin(seed+i*.7) < -.61) c.moveTo(x+.72*r,y);
+          else c.lineTo(x+.72*r,y);
+        }
+        c.strokeStyle = '#baffe877';
         c.stroke();
       }
       c.restore();
     }
   }
 
-  function draw(f,w,h,unit,night) {
+  function draw(f,w,h,unit,night,tips) {
     const size = f.width*unit;
     const name = f.routine.name;
-    if (name === 'garden') return garden(f,size,w,h,night);
+    if (name === 'garden') return garden(f,w,h,night);
     if (!f.leaving) return;
     switch (name) {
       case 'hoop': case 'vault': return hoop(f,size,w);
       case 'hiccup': case 'squirt': return jet(f,size);
       case 'pulse': case 'bloom': return pulse(f,size);
       case 'hatchling': case 'twins': case 'pair': case 'pilots': case 'school': case 'brood':
-        return companions(f,size,w,h);
-      default: return ribbons(f,size,w,h);
+        return companions(f,size,w);
+      default: return ribbons(f,size,w,h,tips);
     }
   }
   return {pick, stroke, move, draw};

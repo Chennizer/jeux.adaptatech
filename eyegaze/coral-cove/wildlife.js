@@ -397,6 +397,9 @@ function drawManta(ctx, phase, active = 0) {
       const j = side < 0 ? breaks.length - 2 - k : k;
       ribbon(breaks[j], breaks[j + 1]);
     }
+    // Return the projected tip in body coordinates for the wake.
+    const [x, y] = sections[24].a;
+    return [x - 20, y];
   }
 
   // Whip tail and dorsal fin.
@@ -405,7 +408,7 @@ function drawManta(ctx, phase, active = 0) {
   fill(`M30 -3 Q64 0 103 ${wave} Q73 1 30 0Z`, '#89ddff');
   fill('M11-6Q24-8 40-21Q34-11 40-2L16 2Z', '#284592', 1.5);
   fill('M16-7Q29-12 39-20Q33-12 16-7Z', '#60b4e6');
-  wing(-1);
+  const far = wing(-1);
   fill('M-65-15Q-94-15-103-24C-102-12-97-8-88-7L-75-2Z', '#1d3675', 1.3);
   fill('M-102-23Q-97-17-80-14Q-94-13-102-23', '#78ebf5');
 
@@ -423,7 +426,7 @@ function drawManta(ctx, phase, active = 0) {
   fill('M-79-14Q-85-1-75 9Q-83-4-78-14Z', ink);
   fill('M-80-13Q-69-11-54 10Q-79 5-80-13Z', ink);
   fill('M-80-12Q-75 3-56 9Q-78 7-80-12', '#8eeaff');
-  wing(1);
+  const near = wing(1);
   fill('M-55 12Q-30 7-16 7Q5 4 24 4L2 9Q-13 19-51 18Z',
     gradient([-24,7], [-22,18], '#c3f4ee','#bff5f3','#92e3eb'));
   fill('M-56 10Q-15 6 22 4Q-9 15-56 10', '#f8ffe584');
@@ -445,4 +448,5 @@ function drawManta(ctx, phase, active = 0) {
     spot(x, y, r, '#2b4784');
   }
   ctx.restore();
+  return [far, near];
 }

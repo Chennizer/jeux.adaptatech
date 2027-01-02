@@ -835,10 +835,10 @@
     ctx.scale(f.dir * f.size / 100, f.size / 100);
     if (f.id === 'clownfish') {
       ctx.restore();
-      if (f.leaving) return;
       // Let each bubble grow at the mouth, then leave it in the water
       // with a little forward momentum as the fish turns away beneath it.
       for (let i = 0; i < 3; i++) {
+        if (f.leaving && i > 0) continue;
         const pearl = i === 1;
         const age = (reducedMotion.matches ? 1.61 : f.t) - [.44, .77, 1.34][i];
         const fill = pearl ? .48 : .25;
@@ -955,28 +955,31 @@
       return;
     }
     greeting(f);
-    if (f.routine) farewells.draw(f, w, h, unit, night);
     if (species[f.id]) {
+      if (f.routine) farewells.draw(f, w, h, unit, night);
       painter.draw(f);
       return;
     }
+    let tips;
+    brush.clearRect(-232, -232, 464, 464);
+    if (f.id === 'puffer') {
+      shore.puffer(brush, f);
+    } else if (f.id === 'jelly') {
+      drawJelly(brush, f.phase, f.show + .18 * f.rest);
+    } else if (f.id === 'manta') {
+      tips = drawManta(brush, f.phase, f.show + .24 * f.rest);
+    } else {
+      drawTurtle(brush, carapace, f.phase, f.active, f.t, f.bonus, f.variant);
+    }
+    if (f.routine) farewells.draw(f, w, h, unit, night, tips);
     ctx.save();
     ctx.translate(f.x, f.y);
     ctx.rotate(f.bank);
     const scale = f.size / (f.id === 'jelly' ? 140 : 300);
     ctx.scale(-f.dir * scale, scale);
     ctx.globalAlpha = f.opacity;
-    brush.clearRect(-232, -232, 464, 464);
-    if (f.id === 'puffer') {
-      shore.puffer(brush, f);
-    } else if (f.id === 'jelly') {
-      drawJelly(brush, f.phase, f.show + .18 * f.rest);
-      if (f.bonus > 0) ctx.filter = 'hue-rotate(' + f.bonus * (f.variant ? 57 : -65) + 'deg)';
-    } else {
-      ctx.globalAlpha *= 1 - night * .21 * (1 - f.active);
-      if (f.id === 'manta') drawManta(brush, f.phase, f.show + .24 * f.rest);
-      else drawTurtle(brush, carapace, f.phase, f.active, f.t, f.bonus, f.variant);
-    }
+    if (f.id === 'manta' || f.id === 'turtle') ctx.globalAlpha *= 1 - night * .21 * (1 - f.active);
+    if (f.id === 'jelly' && f.bonus > 0) ctx.filter = 'hue-rotate(' + f.bonus * (f.variant ? 57 : -65) + 'deg)';
     ctx.drawImage(body, -232, -232, 464, 464);
     ctx.restore();
   }
@@ -1099,7 +1102,7 @@
     painter = fishPainter(fishLayer, ctx, atlases);
     shore = reefArtist(ctx, ledge, atlases, sunlight);
     ocean = makeEncounters(ctx, painter, carapace, shore, glow, glint);
-    farewells = makeFarewells(ctx, front, painter, carapace, shore, bubble, glint);
+    farewells = makeFarewells(ctx, front, painter, carapace, bubble, glint);
     window.addEventListener('resize', resize);
     reducedMotion.addEventListener('change', () => {
       if (transition) advanceScene(transition.out + transition.into);
