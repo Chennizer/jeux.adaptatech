@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { newShot, isScanning, sweep, sweepSeconds, place, press, turnShortcut } from './controls.js';
 import {
   BALLS, ENDS, MAX_ANGLE, MIN_POWER, RADIUS, aimAt, distance, measure, newEnd,
-  nextTeam, previewShot, release, scoringRadius, step, target
+  nextTeam, previewShot, release, scoringRadius, step, target, validJack
 } from './match.js';
 
 function roll(end, aim) {
@@ -15,9 +15,52 @@ function roll(end, aim) {
   assert.fail('The balls did not come to rest');
 }
 
+// Keep the jack clear of scripted paths in tests that rely on exact collisions.
+function fixedEnd() {
+  const end = newEnd(1);
+  Object.assign(end.jack, { x: 0.78, z: 7.6 });
+  return end;
+}
+
+test('Quick varies the opening across replays and keeps every jack reachable', t => {
+  let seed = 814;
+  t.mock.method(Math, 'random', () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  });
+  const recent = [];
+  const firstStarts = [];
+  for (let i = 0; i < 300; i++) {
+    const end = newEnd(i % ENDS + 1, false, undefined, recent);
+    const { jack } = end;
+    assert.equal(end.balls[0], jack);
+    assert.ok(validJack(jack));
+    assert.ok(recent.every(previous => distance(previous, jack) >= 1.5));
+    const aim = aimAt(jack.x, jack.z);
+    assert.ok(distance(jack, target(aim)) < 1e-6);
+    assert.ok(Math.abs(aim.angle) < newShot('single', jack).arc);
+    if (end.number === 1) firstStarts.push(jack);
+    recent.unshift(jack);
+    if (recent.length > ENDS) recent.pop();
+  }
+  assert.ok(firstStarts.some(jack => jack.x < -1 && jack.z < 6));
+  assert.ok(firstStarts.some(jack => jack.x > 1 && jack.z > 7));
+});
+
+test('repeated random values still give Quick a fresh opening', t => {
+  t.mock.method(Math, 'random', () => 0);
+  const recent = [];
+  for (let i = 0; i <= ENDS; i++) {
+    const { jack } = newEnd(i % ENDS + 1, false, undefined, recent);
+    assert.ok(validJack(jack));
+    assert.ok(recent.every(previous => distance(previous, jack) >= 1.5));
+    recent.push(jack);
+  }
+});
+
 test('the guide and the ball agree on clear shots at several angles and powers', () => {
   for (const aim of [{ angle: -MAX_ANGLE, power: MIN_POWER }, { angle: 0, power: 52 }, { angle: 14, power: 87 }]) {
-    const end = newEnd(1);
+    const end = fixedEnd();
     const point = target(aim);
     assert.ok(distance(point, roll(end, aim)) < 0.001);
     assert.ok(distance(point, target(aimAt(point.x, point.z))) < 0.001);
@@ -46,7 +89,7 @@ test('a miss costs a ball and cannot score, even when both players miss', () => 
 });
 
 test('an out-of-bounds jack is replaced without overlapping a ball on the cross', () => {
-  const end = newEnd(1);
+  const end = fixedEnd();
   const cross = roll(end, aimAt(0, 5));
   Object.assign(end.jack, { x: 3.1, vx: 1 });
   step(end);
@@ -165,7 +208,7 @@ test('a helper can replace a target without throwing, and the next turn needs a 
 
 test('power measures the roll from the end of the ramp, including the far half of the court', () => {
   for (const power of [25, 50, 75, 94]) {
-    const end = newEnd(1);
+    const end = fixedEnd();
     const aim = { angle: 0, power };
     const point = target(aim);
     assert.ok(Math.abs(point.z - power * 0.105) < 0.001);
@@ -190,7 +233,7 @@ test('one-press sweeps cover the jack and keep maximum random throws inside the 
 });
 
 test('switches follow the team, including consecutive turns and blue opening the second end', () => {
-  const end = newEnd(1);
+  const end = fixedEnd();
   assert.equal(turnShortcut('local', end.turn), 'Space');
   assert.equal(turnShortcut('cpu', end.turn), 'Space Enter');
   roll(end, aimAt(0.5, 7.6));
@@ -253,7 +296,7 @@ test('assisted preview predicts the shot, the pushed ball and the jack without t
 });
 
 test('assisted preview distinguishes a clear placement from a ball pushed out of bounds', () => {
-  const end = newEnd(1);
+  const end = fixedEnd();
   const setup = aimAt(0, 9.8, true);
   const clear = previewShot(end, setup);
   assert.equal(clear.contact, null);

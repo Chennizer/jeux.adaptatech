@@ -1,5 +1,5 @@
 // Court coordinates are metres, with +z pointing towards the far end.
-// Quick play uses three balls per player and a preset jack. Both formats
+// Quick play uses three balls per player and a randomly placed jack. Both formats
 // use slightly larger balls for visibility.
 export const RADIUS = 0.092;
 export const RAMP = 0.84;
@@ -52,7 +52,21 @@ const opponent = team => team === 'red' ? 'blue' : 'red';
 // One-press mode needs a nominal distance even before there is a real jack.
 const jackTarget = () => ball('white', 0, 6);
 
-export function newEnd(number, competitive = false, tieStarter = 'red') {
+function quickJack(recent) {
+  // This area stays beyond the V and within the full and one-press sweeps,
+  // including the extra half metre of variation on a one-press shot.
+  const side = 1.8, near = 4.5, far = 9;
+  const clear = point => recent.every(other => distance(point, other) >= 1.5);
+  for (let i = 0; i < 12; i++) {
+    const point = ball('white', (2 * Math.random() - 1) * side, near + Math.random() * (far - near));
+    if (clear(point)) return point;
+  }
+  // Three previous starts cannot cover all four corners of the placement area.
+  const corners = [-side, side].flatMap(x => [near, far].map(z => ball('white', x, z)));
+  return corners.find(clear);
+}
+
+export function newEnd(number, competitive = false, tieStarter = 'red', recentJacks = []) {
   const count = competitive ? COMPETITION_BALLS : BALLS;
   const tiebreak = competitive && number > COMPETITION_ENDS;
   const throwingJack = competitive && !tiebreak;
@@ -65,7 +79,7 @@ export function newEnd(number, competitive = false, tieStarter = 'red') {
   } else if (throwingJack) {
     jack = jackTarget();
   } else {
-    jack = ball('white', [0.78, -1.15, 0.48][number - 1], [7.6, 6.25, 8.7][number - 1]);
+    jack = quickJack(recentJacks);
   }
   return {
     number, competitive, throwingJack, tiebreak, turn,

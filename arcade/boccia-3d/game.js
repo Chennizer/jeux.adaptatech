@@ -49,6 +49,7 @@ const state = {
   top: false, follow: 0, launch: 0, ready: false, aim: null, end: newEnd(1), review: null
 };
 let view;
+const recentJacks = [];
 let scores = { red: 0, blue: 0 };
 let phase, elapsed, shot, accumulator, pendingTeam, tieStarter, nextEnd;
 let previousTime, frame, needsPaint;
@@ -208,7 +209,13 @@ function startEnd(number) {
   if (number === 1) scores = { red: 0, blue: 0 };
   if (number === COMPETITION_ENDS + 1) tieStarter = Math.random() < 0.5 ? 'red' : 'blue';
   state.review = null;
-  state.end = newEnd(number, config.format === 'competitive', tieStarter);
+  state.end = newEnd(number, config.format === 'competitive', tieStarter, recentJacks);
+  if (!state.end.competitive) {
+    // Keep opening positions across replays, even if a hit moves the jack.
+    const { x, z } = state.end.jack;
+    recentJacks.unshift({ x, z });
+    recentJacks.length = Math.min(recentJacks.length, ENDS);
+  }
   startTurn();
   view.resize();
 }
