@@ -33,7 +33,7 @@ function fishPainter(canvas, ctx, atlases) {
 
   const fallback = { begin() {}, draw: flat };
   try {
-    const gl = canvas.getContext('webgl', { alpha: true, antialias: false, depth: false });
+    const gl = canvas.getContext('webgl', { alpha:true, antialias:false, depth:true });
     return gl ? swimMesh(gl, canvas, atlases, flat) : fallback;
   } catch (error) {
     console.warn('Using the 2D fish renderer.', error);
@@ -55,6 +55,7 @@ function swimMesh(gl, canvas, atlases, flat) {
     attribute vec2 grid;
     uniform vec4 shape, pose, rect, swim;
     uniform vec2 screen, bend;
+    uniform float flank;
     varying vec2 uv;
     varying float sheen, height;
     // Each cross section follows the tangent to a travelling spinal wave.
@@ -123,6 +124,7 @@ function swimMesh(gl, canvas, atlases, flat) {
           spine.x -= .022*paddle;
           v += .014*paddle;
         }
+        z *= flank;
         if (mammal) {
           // Mammals flex vertically. Follow the spinal normal through
           // the dolphin's loop, carrying the flukes with the peduncle.
@@ -141,7 +143,7 @@ function swimMesh(gl, canvas, atlases, flat) {
       vec2 screenPoint = p.xy * vec2(pose.z, abs(pose.z)) * (1. + .18 * depth);
       float c = cos(pose.w), s = sin(pose.w);
       screenPoint = mat2(c,s,-s,c) * screenPoint + pose.xy;
-      gl_Position = vec4(screenPoint / screen * vec2(2.,-2.) + vec2(-1.,1.), 0., 1.);
+      gl_Position = vec4(screenPoint / screen * vec2(2.,-2.) + vec2(-1.,1.), -depth, 1.);
       float ray = .5 + .5 * sin(18.*u + 9.*v + 2.8 * sin(v*7.+u*4.+swim.w));
       sheen = pow(ray, 4.) * max(0., .63-grid.y) + depth * .24 + .19 * swing;
     }`);
@@ -153,6 +155,7 @@ function swimMesh(gl, canvas, atlases, flat) {
     varying float sheen, height;
     void main() {
       vec4 texel = texture2D(image, uv);
+      if (texel.a < .015) discard;
       float night = lighting.x, active = lighting.y;
       vec3 color = texel.rgb / max(.04, texel.a);
       color = mix(color, vec3(.03,.34,.53), .055 - .055 * active);
@@ -167,7 +170,7 @@ function swimMesh(gl, canvas, atlases, flat) {
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
   const loc = {};
-  for (const key of ['screen', 'rect', 'pose', 'shape', 'swim', 'lighting','bend']) {
+  for (const key of ['screen', 'rect', 'pose', 'shape', 'swim', 'lighting','bend','flank']) {
     loc[key] = gl.getUniformLocation(program, key);
   }
   const points = [];
@@ -224,7 +227,17 @@ function swimMesh(gl, canvas, atlases, flat) {
     gl.uniform4f(loc.pose, f.x, f.y, -f.dir * f.size, f.bank);
     gl.uniform4f(loc.swim, f.phase, f.yaw, f.roll, time * .92);
     gl.uniform4f(loc.lighting, light, f.active, f.opacity, warmth);
+    // The far flank becomes visible as a fish banks back towards its own
+    // side of the reef. Resolve the two sides and the curled tail by depth.
+    if (f.turning) {
+      gl.enable(gl.DEPTH_TEST);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.uniform1f(loc.flank, -1);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, points.length / 2);
+    }
+    gl.uniform1f(loc.flank, 1);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, points.length / 2);
+    if (f.turning) gl.disable(gl.DEPTH_TEST);
   }
-  return { begin, draw };
+  return { begin, draw, canTurn:true };
 }

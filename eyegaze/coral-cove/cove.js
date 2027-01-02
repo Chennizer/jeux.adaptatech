@@ -134,6 +134,8 @@
   const water = document.querySelector('#water');
   const ctx = water.getContext('2d');
   const fishLayer = document.querySelector('#fish');
+  const foreground = document.querySelector('#foreground');
+  const front = foreground.getContext('2d');
   const carapace = document.querySelector('#carapace');
   const atlases = {};
   for (const id of ['scales', 'travellers', 'roamers', 'residents']) atlases[id] = document.getElementById(id);
@@ -143,7 +145,7 @@
   const reef = document.querySelector('.night');
   const sunset = document.querySelector('.sunset');
   const caption = document.querySelector('#caption');
-  let painter, shore, ocean, w, h, unit, tall;
+  let painter, shore, ocean, farewells, w, h, unit, tall;
   let time = 0;
   let focus = null;
   let lastTime = 0;
@@ -325,7 +327,7 @@
     settle((departTime + arrivalTime) * 1000);
     untilVisit = max(untilVisit, 12);
     const lane = lanes[f.lane];
-    lane.exchange = { age:0, keyboard:!pointer };
+    lane.exchange = { age:0, keyboard:!pointer, routine:farewells.pick(f) };
     if (reducedMotion.matches) {
       advanceExchange(lane, departTime + arrivalTime);
       render(0);
@@ -422,7 +424,8 @@
     const before = transition.age;
     const age = transition.age += dt;
     const { out, into } = transition;
-    visibility = age < out ? 1 - smooth(age / out) : smooth((age - out) / into);
+    const delay = transition.kind === 'depart' ? .73 : 0;
+    visibility = age < out ? 1 - smooth((age / out - delay) / (1 - delay)) : smooth((age - out) / into);
     if (before < out && age >= out) {
       for (const f of life) f.active = f.engagement = 0;
       for (const lane of lanes) {
@@ -536,7 +539,8 @@
     f.bonus = still ? f.active : f.magic ? f.active * smooth((t - .75) / .74) * (1 - smooth((t - 2.3) / 1.6)) : 0;
     f.rest = f.active * smooth((t - 5) / 1.45);
     const speed = performer && !selected ? 1 - .55*performer.active : 1 + .23*f.show - .28*f.rest;
-    const kick = f.leaving ? .29 * sin(PI*f.exit) : 0;
+    const kick = f.leaving ? (f.stationary ? .29 * sin(PI*f.exit) : farewells.stroke(f))
+      : .64 * (f.arriving || 0);
     f.phase += dt * swimRate * (speed + kick) * TAU / f.period;
   }
 
@@ -546,17 +550,19 @@
     const t = still ? [.44, .29, .5][lane] : slot.age / 24;
     const swap = slot.exchange;
     f.lane = lane;
+    f.routine = swap?.routine;
     f.leaving = swap && swap.age < departTime;
-    f.exit = f.leaving ? smooth(swap.age / departTime) : 0;
+    f.progress = f.leaving ? swap.age / departTime : 0;
+    f.exit = smooth(f.progress);
     f.arriving = swap && !f.leaving ? 1 - smooth((swap.age - departTime) / arrivalTime) : 0;
     const near = still ? 1 : smooth(min(t, 1 - t) * 13);
     react(f, dt);
-    // Keep a silhouette in view through most of the turn. Bring the next
-    // visitor into the light before it reaches its resting position.
-    const light = f.leaving ? 1 - smooth((swap.age / departTime - .49) / .51)
-      : swap ? smooth((swap.age - departTime) / (arrivalTime * .74)) : 1;
-    f.opacity = visibility * (near + (1 - near) * f.active) * light;
+    // Swimmers leave the frame under their own power. Only the stationary
+    // pieces dissolve after their residents tuck away.
+    f.opacity = visibility * (swap ? 1 : near + (1 - near) * f.active);
     if (lane === 2) {
+      if (swap) f.opacity *= f.leaving ? 1 - smooth((f.progress - .72) / .28)
+        : smooth((swap.age - departTime) / (arrivalTime * .5));
       f.size = f.width * unit * (tall ? 1.27 : 1);
       f.cx = f.x = w * .5;
       f.cy = f.y = floor - f.size * (f.id === 'bubble' ? .67 : .30);
@@ -583,7 +589,8 @@
     const aspect = species[f.id] ? species[f.id][3] / species[f.id][2] :
       f.id === 'jelly' ? 1.64 : f.id === 'turtle' ? .56 : .74;
     place(f, f.cx, f.cy, size * 1.22, size * max(.54, aspect * 1.34));
-    pose(f, size, near, u);
+    pose(f, size, swap ? 1 : near, u);
+    farewells.move(f, size, w, h);
     return f;
   }
 
@@ -708,26 +715,6 @@
     if (f.id === 'seahorse') f.y = max(f.size * .93 + .07*h, f.y);
     if (f.id === 'lionfish') f.y = max(f.size * .5 + .065*h, f.y);
     if (f.id === 'sealion') f.y = max(f.size * .52 + .055*h, f.y);
-    // Follow a curved path into depth. Tip into the bend ahead of the
-    // body and let the tail follow. Upright species drift up with the tide.
-    const vertical = f.id === 'jelly' || f.id === 'seahorse';
-    const dive = f.exit, entry = f.arriving;
-    const run = min(w*.235, size*1.38, h*.415, abs(w*.5 - f.cx));
-    const arc = sin(PI*dive);
-    const downward = f.id === 'manta' || f.id === 'whaleshark' || f.id === 'tang';
-    const slope = downward ? .43 : -.46;
-    if (vertical) {
-      f.x += f.dir * run * (.25*dive + .09*arc - .18*entry);
-      f.y += min(.23*h, size*1.15) * (.58*entry - dive);
-      f.bank += f.dir * (.12*arc - .09*entry);
-    } else {
-      f.x += f.dir * run * (dive*(1.2 - .2*dive) - .49*entry);
-      f.y += run * (slope*dive*(.42 + .58*dive) + .14*entry*entry);
-      f.bank += f.dir * (slope * (.62*arc + .92*dive) - .23*entry);
-    }
-    f.yaw += .32*entry - .57*dive;
-    f.roll += .21 * arc;
-    f.size *= (1 - .34*entry) / (1 + 1.45*dive*dive);
   }
 
   const plankton = Array.from({length:36}, () => ({
@@ -832,7 +819,7 @@
     const strength = f.active * sin(PI * clamp(t / 3.65));
     const color = f.color;
     glow(f.x, f.y, f.size * .8, color, .31 * f.active + .18 * strength + .15 * f.bonus - .12 * f.rest);
-    if (f.bonus > .005 && !['clownfish','sealion','whaleshark','seahorse','lionfish'].includes(f.id)) {
+    if (!f.leaving && f.bonus > .005 && !['clownfish','sealion','whaleshark','seahorse','lionfish'].includes(f.id)) {
       // A second, quieter constellation follows the signature gesture.
       const p = smooth((f.t - .94) / 2.75);
       for (let i = 0; i < 3; i++) {
@@ -848,6 +835,7 @@
     ctx.scale(f.dir * f.size / 100, f.size / 100);
     if (f.id === 'clownfish') {
       ctx.restore();
+      if (f.leaving) return;
       // Let each bubble grow at the mouth, then leave it in the water
       // with a little forward momentum as the fish turns away beneath it.
       for (let i = 0; i < 3; i++) {
@@ -967,6 +955,7 @@
       return;
     }
     greeting(f);
+    if (f.routine) farewells.draw(f, w, h, unit, night);
     if (species[f.id]) {
       painter.draw(f);
       return;
@@ -1031,6 +1020,7 @@
       }
     }
     ctx.clearRect(0, 0, w, h);
+    front.clearRect(0, 0, w, h);
     painter.begin(w, h, time, night, amber);
     if (moment) {
       const { f, age, duration } = moment;
@@ -1078,11 +1068,12 @@
     tall = h > w * 1.14;
     unit = tall ? min(w / 942, h / 1360) : min(w / 1350, h / 800);
     floor = min(.84 * h, h - (w <= 535 ? 121 : .13 * h));
-    for (const canvas of [water, fishLayer]) {
+    for (const canvas of [water, fishLayer, foreground]) {
       canvas.width = Math.round(w * scale);
       canvas.height = Math.round(h * scale);
     }
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    front.setTransform(scale, 0, 0, scale, 0, 0);
     render(0);
   }
 
@@ -1108,6 +1099,7 @@
     painter = fishPainter(fishLayer, ctx, atlases);
     shore = reefArtist(ctx, ledge, atlases, sunlight);
     ocean = makeEncounters(ctx, painter, carapace, shore, glow, glint);
+    farewells = makeFarewells(ctx, front, painter, carapace, shore, bubble, glint);
     window.addEventListener('resize', resize);
     reducedMotion.addEventListener('change', () => {
       if (transition) advanceScene(transition.out + transition.into);

@@ -103,27 +103,34 @@ function reefArtist(ctx, rocks, atlases, sunlight) {
     // A single swell breaks into buoyant beads. The centre fills in again
     // as the smaller bubbles rise, so a short look never leaves a blank spot.
     const burst = ease((t-.53)/.56);
-    const refill = ease((t-1.18)/1.64);
+    const refill = f.exit ? 0 : ease((t-1.18)/1.64);
+    const swell = f.exit ? 1 : active;
     const cy = -169 + 9*sin(phase);
     const size = 124 + 15*active*ease(t/.68);
-    glass(7*cos(phase), cy, size, 1 - active*burst*(1-refill), phase);
-    if (!active || !burst || refill === 1) return;
-    const light = active * burst * (1-refill);
+    glass(7*cos(phase), cy, size, 1 - swell*burst*(1-refill), phase);
+    if (!swell || !burst || refill === 1) return;
+    const light = swell * burst * (1-refill);
     const rad = size + 35*burst;
-    oval(0,cy,rad,rad,null,'rgba(218,255,251,' + .52*light*(1-refill) + ')',3);
+    oval(0,cy,rad,rad,null,'rgba(218,255,251,' + .52*light*(1-refill)*(1-ease(f.exit/.36)) + ')',3);
     for (let i=0; i<5; i++) {
       const p = ease((t-.56-.058*i)/1.94);
-      const x = (variant ? -1 : 1) * (i-2) * (28+42*p) + 11*sin(phase+i);
-      const y = cy + 60*cos(i*4) - p*(82+23*sin(i));
+      const x = (variant ? -1 : 1) * (i-2) * (28+42*p) + (11+22*f.exit)*sin(phase+i);
+      const y = cy + 60*cos(i*4) - p*(82+23*sin(i)) + 40*f.exit;
       const r = (25 + 13*cos(2*i))*burst;
-      glass(x,y,r,light,phase+i);
+      // The beads pop one by one from the top of the cluster.
+      const pop = ease((f.exit-.48-.078*((2*i+3)%5))/.16);
+      glass(x,y,r*(1+.19*pop),light*(1-pop),phase+i);
+      star(x,y,13*sin(PI*pop),'#aef7ff');
     }
   }
 
   function clam(f) {
     const { active, approach, show, bonus, rest, variant, phase } = f;
-    // Let the pearl settle into the cup before the upper valve closes.
-    const settle = 1 - ease((f.exit-.17)/.26);
+    // The pearl floats free of the shell and turns clear. Keep it independent
+    // of the hinge and the shell's descent into the sand.
+    const rise = ease(f.exit/.9);
+    const reveal = ease((f.exit-.12)/.32);
+    const settle = 1 - reveal;
     const open = .095 + .016*cos(phase) + (.8*approach-.39*rest)*(1-ease((f.exit-.31)/.23));
     // The hinge is tucked behind the base. Project the lid's reach as it
     // pivots upwards, then draw the near scallops in front of the pearl.
@@ -131,11 +138,14 @@ function reefArtist(ctx, rocks, atlases, sunlight) {
     const top = -65 - height;
     c.drawImage(rocks, 32, 464, 704, 526, -131, top, 262, height);
     c.drawImage(rocks, 763, 678, 750, 314, -139, -106, 278, 116);
-    const lift = approach * ease(f.t/.92) * settle;
-    const y = -36 - 85*lift - 40*bonus*settle + 23*rest + 3*sin(phase);
-    const r = 18 + 26*lift + 7*bonus*settle;
+    const lift = approach * ease(f.t/.92);
+    const y = (-36 - 85*lift - 40*bonus + 23*rest)*(1-rise) - 270*rise + 3*sin(phase);
+    const r = (18 + 26*lift + 7*bonus)*settle + 58*reveal;
     const color = variant ? '#65fff4' : '#fff399';
-    halo(0,y,r * 2.45,color + 'cf');
+    c.save();
+    c.translate((variant ? 1 : -1)*42*sin(PI*rise),0);
+    c.globalAlpha = settle;
+    halo(0,y,r * (2.45-.8*rise),color + 'cf');
     if (show*settle > .01) {
       for (let i = 0; i < 7; i++) {
         const a = -2.9 + .44 * i + .08 * cos(phase);
@@ -156,6 +166,7 @@ function reefArtist(ctx, rocks, atlases, sunlight) {
       variant ? '#c0f9ed' : '#ffdbc9','#caafe2','#a0ddff','#ffffff'),'#fffddd',2);
     oval(-.37*r, y-.48*r, .24*r, .125*r, '#ffffff',null,0,-.74);
     star(.57*r, y-.72*r, 7 + 12 * active, color);
+    c.restore();
     c.save();
     const lip = new Path2D('M-140-75Q-128-61-92-59C-77-61-79-49-52-54Q-29-60-16-49Q0-41 16-49Q30-61 53-54Q75-49 91-60Q126-60 139-75V15H-140Z');
     c.clip(lip);
@@ -165,6 +176,18 @@ function reefArtist(ctx, rocks, atlases, sunlight) {
       const gleam = ease(1-abs(f.t - 1.28 - .38*i)*1.5);
       star((i-1)*78, top + (i===1 ? 12 : 26), 12*gleam*bonus*settle, color);
     }
+    if (reveal) return () => {
+      c = ctx;
+      c.save();
+      c.translate((variant ? 1 : -1)*42*sin(PI*rise), y);
+      c.globalAlpha *= reveal;
+      glass(0,0,r,1,phase);
+      c.rotate(.19*sin(phase*2));
+      if (variant) c.scale(-1,1);
+      c.drawImage(atlases.scales,498,1132,522,283,-r*.8,-r*.44,r*1.6,r*.87);
+      c.restore();
+      c = brush;
+    };
   }
 
   function anemone(f) {
@@ -256,16 +279,18 @@ function reefArtist(ctx, rocks, atlases, sunlight) {
   function starfish(f) {
     const { phase, show, bonus, active, variant } = f;
     c.save();
-    c.translate(0, -62 - 35*show - 24*bonus);
-    c.scale(1,.57 + .24*show + .13*bonus);
-    c.rotate((variant ? -1 : 1)*(.18 + .18*show + .32*bonus) + .57*(f.exit-f.arriving));
+    const twirl = sin(PI*f.exit);
+    const direction = variant ? -1 : 1;
+    c.translate(direction*26*twirl, -62 - 35*show - 24*bonus - 80*twirl);
+    c.scale(1,.57 + .24*show + .13*bonus + .09*twirl);
+    c.rotate(direction*(.18 + .18*show + .32*bonus + tau*f.exit) - .57*f.arriving);
     // A tapered arm sweeps around the disc. The tip lags behind the base.
     for (let i = 0; i < 5; i++) {
       c.save();
       c.rotate(i * tau / 5);
       const flex = sin(phase + i*tau/5 + 4*(f.exit-f.arriving));
       const length = 106 + 24*show + (5 + 7*show)*flex;
-      const curl = (1-show)*.96 + .21*flex + .36*bonus;
+      const curl = (1-show)*.96 + .21*flex + .36*bonus - direction*.95*twirl;
       for (let j = 20; j >= 0; j--) {
         const u = j/20;
         const angle = curl * u ** 2 * .64;
@@ -286,13 +311,17 @@ function reefArtist(ctx, rocks, atlases, sunlight) {
     for (const side of [-1,1]) {
       c.save();
       c.translate(side*12, -2);
-      const open = ease(active);
+      const open = ease(active)*(1-ease((f.exit-.16)/.22));
       c.globalAlpha = 1-open;
       ink('M-6-1 Q0 4 6-1',null,'#63234a',2.8);
       c.globalAlpha = open;
       oval(0,0,5,6*open,'#472139');
       oval(1,-2*open,1.7,1.7*open,'#fffddb');
       c.restore();
+    }
+    if (twirl > 0) {
+      c.globalAlpha = twirl;
+      ink('M-7 8 Q0 16 7 8',null,'#63234a',2.6);
     }
     c.restore();
   }
@@ -312,12 +341,17 @@ function reefArtist(ctx, rocks, atlases, sunlight) {
   function octopus(f) {
     const { phase, show, approach, variant, bonus, rest } = f;
     c.save();
-    // Push off from the den, drawing the arms in close on the way out.
-    const gather = ease((f.exit-.08)/.72);
-    c.translate(162*f.exit**1.35, -182*f.exit + 32*f.arriving);
-    c.rotate(.53*gather);
-    c.scale(1-.37*f.exit,1-.37*f.exit);
-    const lift = approach - rest*.23;
+    // Duck down, steal one last look over the stones, then tuck into the den.
+    const duck = ease((f.exit-.03)/.22) - ease((f.exit-.25)/.23);
+    const retreat = ease((f.exit-.5)/.37);
+    const gather = .45*duck + retreat;
+    const side = variant ? -1 : 1;
+    c.beginPath();
+    c.rect(-260,-355,520,357);
+    c.clip();
+    c.translate(side*19*duck, 129*retreat + 32*f.arriving);
+    c.scale(1-.32*retreat,1-.32*retreat);
+    const lift = (approach - rest*.23)*(1-duck);
     const hue = 10 + (variant ? 44 : -62)*(.8*bonus+.2*show);
     const tone = (offset, l) => 'hsl(' + (hue + offset) + ', 79%, ' + l + '%)';
     const dark = tone(-30,25), mid = tone(-11,48), lit = tone(6,68);
@@ -328,7 +362,7 @@ function reefArtist(ctx, rocks, atlases, sunlight) {
     function arm(i) {
       const sign = i%2 ? -1 : 1;
       const depth = Math.floor(i/2);
-      const greeting = depth === 1 && sign === (variant ? -1 : 1) ? show : 0;
+      const greeting = depth === 1 && sign === side ? show*(1-gather) : 0;
       const a = phase + 1.8 * i;
       const flex = sin(a) * 12;
       const y = neck + 14;
@@ -337,7 +371,7 @@ function reefArtist(ctx, rocks, atlases, sunlight) {
       // arms curl out beside the rock, leaving room for the waving arm.
       const reach = [150, 117, 76, 41][depth]*(1-.58*gather) + flex;
       const dip = [72, 35, 95, 108][depth];
-      const tip = min(-16, y + dip) - 49*greeting + (96 + 16*sin(a))*gather;
+      const tip = min(-16, y + dip) - 49*greeting - 19*gather;
       const curl = [36, -31, 24, 14][depth]*(1-.59*gather);
       const wrist = reach + 13 * cos(a) * greeting;
       const up = 85 * greeting;
@@ -387,7 +421,7 @@ function reefArtist(ctx, rocks, atlases, sunlight) {
     arm(0); arm(1); arm(2); arm(3);
     c.save();
     c.translate(sway, neck);
-    c.rotate(.085*sin(phase)-.14*show);
+    c.rotate(.085*sin(phase)-.14*show+.29*side*duck);
     ink('M-43 19 C-48-9-61-39-58-75 C-56-147 56-150 62-76 Q65-42 43-4 L48 22 Q0 48-43 19Z',
       sphere(-18,-85,126,'#ffce89',lit,mid,dark),dark,2.3);
     ink('M-47-81 Q-36-125 10-120 Q-33-110-47-81','#fff5cfac');
@@ -407,6 +441,18 @@ function reefArtist(ctx, rocks, atlases, sunlight) {
       for (let i=0;i<3;i++) star(82*cos(i+f.t),neck-61+57*sin(i+f.t),bonus*7,'#ffcdb5');
     }
     c.restore();
+    // A small plume of ink hangs in the water as the last arm slips away.
+    const puff = ease((f.exit-.51)/.48);
+    if (puff) {
+      c.save();
+      c.globalAlpha = sin(PI*puff)*.82;
+      for (let i=0;i<6;i++) {
+        const x = side*(64+54*puff*cos(i*2.4)+23*puff);
+        const y = -58-puff*(87+55*sin(i*2.4));
+        halo(x,y,19+43*puff, i%2 ? '#372573da' : '#253561d9');
+      }
+      c.restore();
+    }
     // An uneven outcrop in front of the den conceals the folded arms.
     for (const [x,y,r] of [[-74,-18,55],[61,-21,56],[0,-11,63],[-106,-4,31],[91,-2,34]]) {
       c.save();
@@ -423,17 +469,17 @@ function reefArtist(ctx, rocks, atlases, sunlight) {
     }
   }
 
-  function shrimp(f) {
+  function shrimp(f, spring) {
     const { phase, show, bonus, variant } = f;
     const hop = show * sin(PI*ease((f.t-.43)/2.22));
     c.save();
     c.translate((variant ? 1 : -1)*hop*22,-85-43*hop);
-    c.rotate(.018*sin(phase) + .16*hop + .26*f.exit - .18*f.arriving);
+    c.rotate(.018*sin(phase) + .16*hop - .34*sin(tau*spring) - .18*f.arriving);
     // The paired feelers fan out just before a spring from the hind legs.
     for (const side of [-1, 1]) {
       c.beginPath();
       c.moveTo(-86,-41);
-      c.quadraticCurveTo(-136,-102-32*show,-170,-70+25*side+17*sin(phase+.7*side));
+      c.quadraticCurveTo(-136,-102-32*show,-170,-70+25*side+17*sin(phase+.7*side)-23*sin(PI*spring));
       paint(null, line(-92,-41,-168,-84,'#ffc349','#ff6046','#ff154300'), 2);
     }
     c.drawImage(atlases.residents, 2, 765, 617, 403, -136,-90,272,178);
@@ -453,8 +499,9 @@ function reefArtist(ctx, rocks, atlases, sunlight) {
     // Tie each stride to distance travelled. The supporting foot presses
     // back against the shelf while its partner lifts and swings forward.
     const step = tau*travel/111;
-    const walking = sin(PI*(f.exit+f.arriving));
-    const lean = (variant ? 1 : -1)*8*show;
+    const walking = sin(PI*min(1,abs(travel)/245));
+    const farewell = sin(PI*ease(f.exit/.42));
+    const lean = (variant ? 1 : -1)*(8*show + 11*farewell);
     const lift = 52 + 19*show + 2*sin(phase) + 3*walking*sin(step*2);
     c.save();
     c.translate(lean, -lift);
@@ -477,14 +524,16 @@ function reefArtist(ctx, rocks, atlases, sunlight) {
         paint(line(knee, -16, foot, y, '#ffc36a','#f75c37','#bb2847','#fff3a6'),edge,2);
         oval(knee-3,-15+i*10,8,7,shell,edge,1.7);
       }
-      const wave = show * (side === (variant ? -1 : 1) ? 1 : .33);
+      const waving = side === (variant ? -1 : 1);
+      const wave = show * (waving ? 1 : .33);
+      const salute = waving ? farewell : 0;
       c.translate(53,-4);
       c.rotate(-wave*(.92 + .23*cos(phase*2)) + .06*cos(phase));
       ink('M-8-11 Q45-19 58-32 L64-8 Q21 24-10 12Z',shell,edge,2);
       c.translate(60,-24);
-      c.rotate(-.47+.32*wave);
+      c.rotate(-.47+.32*wave + salute*(.6+.51*sin(tau*f.exit/.21)));
       c.save();
-      c.rotate(-.48*wave*(.5+.5*cos(phase*1.8)));
+      c.rotate(-.48*wave*(.5+.5*cos(phase*1.8))-.36*salute);
       ink('M-12-12 Q-40-34-12-61 Q-14-40 14-22L16 0Z',
         line(0,-60,0,-9,'#fff8d0','#ffbf74','#e34936'),edge,2);
       c.restore();
@@ -515,7 +564,11 @@ function reefArtist(ctx, rocks, atlases, sunlight) {
     c.save();
     c.lineJoin = c.lineCap = 'round';
     const { phase, approach, show, variant, bonus, rest } = f;
-    const inflate = clip(show*(.9 + .035*sin(phase)) + .09*bonus);
+    const breath = ease(f.exit/.12);
+    const exhale = ease((f.exit-.38)/.25);
+    const inhale = .52 + .48*ease((f.exit-.12)/.25);
+    const inflate = clip(show*(.9 + .035*sin(phase)) + .09*bonus)*(1-breath) +
+      inhale*breath*(1-exhale);
     const rx = 105 + 26 * inflate, ry = 69 + 69 * inflate;
     const x = -29 + 12 * inflate, y = 8 * inflate;
     const edge = '#583440';
@@ -587,7 +640,7 @@ function reefArtist(ctx, rocks, atlases, sunlight) {
     const blink = f.active*ease(1-abs(f.t-(variant ? 1.76 : .7))*5.1);
     eye(-rx*.59,-ry*.25,20,blink);
     oval(-rx+2,2,8+5*approach,6+7*inflate,'#faab60',edge,2);
-    const gulp = f.active*sin(PI*ease(f.t/1.24));
+    const gulp = max(f.active*sin(PI*ease(f.t/1.24)),sin(PI*exhale));
     oval(-rx+1,2,5,1.1+2*inflate+4*gulp,'#5b2d30');
     fin(-9,4,.19+.28*cos(phase*1.5),55,.83+.17*sin(phase*1.5));
     if (bonus > .015) {
@@ -607,13 +660,17 @@ function reefArtist(ctx, rocks, atlases, sunlight) {
     c.clearRect(-260,-355,520,420);
     c.lineJoin = c.lineCap = 'round';
     const drift = f.exit - f.arriving;
-    const travel = f.id === 'crab' ? 192*drift : f.id === 'shrimp' ? -205*drift :
-      f.id === 'starfish' ? 99*drift : 0;
+    // Two tail flicks send the shrimp backwards in diminishing arcs.
+    const spring = f.id === 'shrimp' ? ease((f.exit-.06)/.48) + ease((f.exit-.54)/.46) : 0;
+    const travel = f.id === 'crab' ? (f.variant ? 1 : -1)*245*ease((f.exit-.25)/.75) - 192*f.arriving :
+      f.id === 'shrimp' ? 205*f.arriving+123*min(spring,1)+84*max(0,spring-1) :
+      f.id === 'starfish' ? -99*f.arriving : 0;
+    let pearl;
     switch (f.id) {
-      case 'clam': clam(f); break;
+      case 'clam': pearl = clam(f); break;
       case 'bubble': bubbles(f); break;
       case 'octopus': octopus(f); break;
-      case 'shrimp': shrimp(f); break;
+      case 'shrimp': shrimp(f, spring); break;
       case 'crab': crab(f, travel); break;
       case 'starfish': starfish(f); break;
       case 'anemone': anemone(f); break;
@@ -653,8 +710,9 @@ function reefArtist(ctx, rocks, atlases, sunlight) {
       }
       c = brush;
     }
+    ctx.save();
     if (f.id === 'shrimp') {
-      ctx.translate(0,-113*f.exit-82*f.arriving);
+      ctx.translate(0,-(107-25*spring)*abs(sin(PI*spring))-82*f.arriving);
     } else if (f.id === 'clam' || f.id === 'anemone') {
       // The lid closes and tentacles fold before the sand hides them.
       const retreat = f.arriving + ease((f.exit-.43)/.57);
@@ -669,6 +727,8 @@ function reefArtist(ctx, rocks, atlases, sunlight) {
       }
     }
     ctx.drawImage(tile,-260,-355,520,420);
+    ctx.restore();
+    if (pearl) pearl();
     ctx.restore();
   }
 
