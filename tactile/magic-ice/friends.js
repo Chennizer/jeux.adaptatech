@@ -23,7 +23,7 @@ const coats={
 };
 const feet={penguin:'#ffac29',owl:'#ffb232',reindeer:'#74412e',fox:'#e6f4ff'};
 
-function gradient(c,top,bottom,colors){
+export function gradient(c,top,bottom,colors){
   const g=c.createLinearGradient(0,top,0,bottom);
   colors.forEach((color,i)=>g.addColorStop(i/(colors.length-1),color));
   return g;
@@ -32,10 +32,10 @@ function paint(c,p,fill,stroke,width){
   if(fill){c.fillStyle=fill;c.fill(p)}
   if(stroke){c.strokeStyle=stroke;c.lineWidth=width;c.stroke(p)}
 }
-function shape(c,d,fill,stroke=ink,width=4){
+export function shape(c,d,fill,stroke=ink,width=4){
   paint(c,new Path2D(d),fill,stroke,width);
 }
-function oval(c,x,y,rx,ry,fill,stroke=null,width=4,rotation=0){
+export function oval(c,x,y,rx,ry,fill,stroke=null,width=4,rotation=0){
   const path=new Path2D();
   path.ellipse(x,y,rx,ry,rotation,0,2*Math.PI);
   paint(c,path,fill,stroke,width);
@@ -48,7 +48,7 @@ export function littleStar(c,x,y,r,a=0){
   oval(c,-5,-6,2.2,5,'#fffcec',null,0,.7);
   c.restore();
 }
-function ears(c,type,t){
+export function ears(c,type,t){
   for(const side of [-1,1]){
     c.save();c.scale(side,1);
     if(type==='rabbit'){
@@ -136,6 +136,15 @@ function face(c,type,t,look){
     shape(c,'M-6 5 C-7 0 7 0 6 5 Q0 13 -6 5Z',type==='rabbit'?'#f8829a':ink,ink,1.8);
   }
   eyes(c,t,look);
+}
+// Hit testing and both skaters use the same inset, including at the edges.
+export function skaterPosition(point,width,height){
+  const size=.144*Math.min(width,height);
+  return {
+    x:Math.max(size,Math.min(width-size,point.x*width)),
+    y:Math.max(1.45*size,Math.min(height-size,point.y*height)),
+    size
+  };
 }
 export function friend(c,type,x,y,r,time,lean=0,wave=0){
   const scarf=scarves[type],coat=coats[type];
